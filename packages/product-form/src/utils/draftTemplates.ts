@@ -751,14 +751,25 @@ export function bodyColourModeFromVariations(variations: any[]): BodyColourMode 
   return null;
 }
 
+/** One colour field holding several colours, such as Band color on Segmented. */
+function repeatingColourList(template: any, variations: any[] | null | undefined): boolean {
+  const counts = new Map<number, number>();
+  backgroundPaints(backgroundColourVariations(template, variations || [])).forEach((paint) => {
+    counts.set(paint.fieldId, (counts.get(paint.fieldId) || 0) + 1);
+  });
+  return Array.from(counts.values()).some((count) => count > 1);
+}
+
 export function activeBodyColourMode(
   template: any,
   state?: { bodyColourMode?: string | null } | null,
   variations?: any[] | null,
 ): BodyColourMode | null {
   const allowed = allowedBodyColourModes(template);
-  if (!allowed.length) return null;
   const fromForm = bodyColourModeFromVariations(variations || []);
+  if (!allowed.length) {
+    return fromForm && repeatingColourList(template, variations) ? fromForm : null;
+  }
   if (fromForm && allowed.includes(fromForm)) return fromForm;
   const chosen = state?.bodyColourMode;
   if ((chosen === 'segmentation' || chosen === 'mix') && allowed.includes(chosen)) {

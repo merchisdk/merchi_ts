@@ -675,6 +675,55 @@ test('segmentation places one non-overlapping slice per background colour', () =
   expect(fills.map((obj) => obj.fill).sort()).toEqual(['#0000ff', '#ff0000']);
 });
 
+test('a repeatable colour follows Band style when the template has no saved style', () => {
+  const template = {
+    width: 900,
+    height: 300,
+    editedByVariationFields: [{ id: 7 }, { id: 8 }],
+    customisationMap: {
+      fieldBindings: [{ fieldId: 7, role: 'body_colour_fill' }],
+      regions: [{ role: 'body_colour_fill', bbox: [0, 0.2, 1, 0.6] }],
+    },
+  };
+  const style = {
+    variationField: {
+      id: 8,
+      fieldType: FieldType.IMAGE_SELECT,
+      name: 'Band style',
+      options: [
+        { id: 1, value: 'Solid' },
+        { id: 2, value: 'Segmented (up to 3 colors)' },
+        { id: 3, value: 'Swirl (up to 3 colors)' },
+      ],
+    },
+    value: '2',
+  };
+  const colour = {
+    variationField: {
+      id: 7,
+      fieldType: FieldType.COLOUR_PICKER,
+      name: 'Band color',
+      colourRepeatMax: 3,
+    },
+    value: '["#E23D3D","#22AA44"]',
+  };
+  const segmented = seedOrSyncCanvas(null, template, [colour, style]);
+  const slices = segmented.objects.filter((obj) => obj.type === 'rect');
+  expect(segmented.bodyColourMode).toBe('segmentation');
+  expect(slices.map((obj) => obj.fill)).toEqual(['#E23D3D', '#22AA44']);
+  expect(slices[0].width).toBeCloseTo(450);
+
+  const swirl = seedOrSyncCanvas(null, template, [colour, { ...style, value: '3' }]);
+  expect(swirl.bodyColourMode).toBe('mix');
+  expect(swirl.objects[0].fillStyle).toBe('swirl');
+  expect(swirl.objects[0].fills).toEqual(['#E23D3D', '#22AA44']);
+
+  const solid = seedOrSyncCanvas(null, template, [colour, { ...style, value: '1' }]);
+  expect(solid.bodyColourMode).toBeUndefined();
+  expect(solid.objects.filter((obj) => obj.type === 'rect')).toHaveLength(1);
+  expect(solid.objects[0].fill).toBe('#E23D3D');
+});
+
 test('one repeatable colour picker splits into a segment per colour', () => {
   const template = {
     width: 900,
