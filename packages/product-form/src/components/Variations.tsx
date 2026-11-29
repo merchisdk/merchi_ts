@@ -14,6 +14,7 @@ import {
   clampVariationColumns,
   variationLayoutSpan,
 } from '../utils/variationLayout';
+import { variationPlacesAfterGroups } from '../utils/variationPlacement';
 
 interface Props {
   containerClass?: string;
@@ -21,6 +22,8 @@ interface Props {
   disabled?: boolean;
   name?: string;
   keyName?: string;
+  /** Set to show only independent fields on one side of the group block. */
+  placeAfterGroups?: boolean;
 }
 
 function getSelectedOptionIds(variations: any[]): Set<number> {
@@ -73,6 +76,7 @@ function Variations({
   disabled,
   name = 'variations',
   keyName = 'variationArrayFieldId',
+  placeAfterGroups,
 }: Props) {
   const { control, hookForm, pricingRules, product } = useMerchiFormContext();
   const { watch } = hookForm;
@@ -115,6 +119,14 @@ function Variations({
         : product?.groupVariationColumns),
   );
   if (!fields.length) return null;
+  const matchesPlacement = (variation: any) => {
+    if (placeAfterGroups == null || name !== 'variations') return true;
+    return variationPlacesAfterGroups(variation, product) === placeAfterGroups;
+  };
+  const anyOnThisSide = fields.some((fieldItem: any, index: number) => matchesPlacement({
+    variationField: fieldItem.variationField ?? currentVariations[index]?.variationField,
+  }));
+  if (!anyOnThisSide) return null;
   // One column keeps the fields in the parent stack. A grid wrapper would
   // still take a flex slot when every field is hidden.
   const gridStyle: React.CSSProperties = columnCount > 1
@@ -142,7 +154,7 @@ function Variations({
             current?.selectableOptions ?? fieldItem.selectableOptions,
           variationField: fieldItem.variationField ?? current?.variationField,
         };
-        if (!isDynamicVariationVisible(variation, selectedOptionIds)) {
+        if (!matchesPlacement(variation) || !isDynamicVariationVisible(variation, selectedOptionIds)) {
           return null;
         }
         const pricedVariation = withQuantityAdjustedDisplayCosts(
@@ -176,5 +188,7 @@ function Variations({
     </div>
   );
 }
+
+(Variations as { supportsPlacement?: boolean }).supportsPlacement = true;
 
 export default Variations;
