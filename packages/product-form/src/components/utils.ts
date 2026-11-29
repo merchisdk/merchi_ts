@@ -161,6 +161,10 @@ VariationFieldClass.property({ type: Number })(
   VariationFieldClass.prototype,
   'layoutSpan',
 );
+VariationFieldClass.property({ type: Boolean })(
+  VariationFieldClass.prototype,
+  'placeAfterGroups',
+);
 VariationFieldClass.property({ type: Number })(
   VariationFieldClass.prototype,
   'optionColumns',
@@ -194,6 +198,13 @@ export function buildEmptyVariationFromField(field: any) {
     variationJson.variationField.layoutSpan == null
   ) {
     variationJson.variationField.layoutSpan = field.layoutSpan;
+  }
+  if (
+    variationJson?.variationField &&
+    typeof field?.placeAfterGroups === 'boolean' &&
+    variationJson.variationField.placeAfterGroups == null
+  ) {
+    variationJson.variationField.placeAfterGroups = field.placeAfterGroups;
   }
   if (
     variationJson?.variationField &&

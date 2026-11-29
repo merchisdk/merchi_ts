@@ -9,6 +9,7 @@ import ProductTitle from './ProductTitle';
 import Variations from './Variations';
 import VariationsGroups from './VariationsGroups';
 import { isProductLeadForm } from './utils';
+import { independentPlacementSides } from '../utils/variationPlacement';
 import FormLead, { type LeadContactFallback } from './FormLead';
 import ProductFeatureDeadline from './ProductFeatureDeadline';
 import ProductGroupBuyStatus from './ProductGroupBuyStatus';
@@ -83,7 +84,9 @@ function MerchiProductForm(props: Props) {
     showFeatureDeadline,
     showGroupBuyStatus,
   } = props;
-  const { groupsFirst } = initProduct;
+  const { groupsFirst, groupVariationFields, independentVariationFields } = initProduct;
+  const hasGroups = Array.isArray(groupVariationFields) && groupVariationFields.length > 0;
+  const sides = independentPlacementSides(independentVariationFields, groupsFirst);
   const isLeadForm = isProductLeadForm(initProduct);
 
   if (isLeadForm) {
@@ -101,9 +104,19 @@ function MerchiProductForm(props: Props) {
       {showGroupBuyStatus && <ProductGroupBuyStatus />}
       {!hideQuantityField && <InputProductQuantity />}
       <div className='merchi-embed-form_variantion-container'>
-        {groupsFirst && <VariationsGroups />}
-        <Variations />
-        {!groupsFirst && <VariationsGroups />}
+        {hasGroups && Array.isArray(independentVariationFields) ? (
+          <>
+            {sides.hasBefore && <Variations placeAfterGroups={false} />}
+            <VariationsGroups />
+            {sides.hasAfter && <Variations placeAfterGroups={true} />}
+          </>
+        ) : (
+          <>
+            {groupsFirst && <VariationsGroups />}
+            <Variations />
+            {!groupsFirst && <VariationsGroups />}
+          </>
+        )}
       </div>
       <ProductTotalCost />
       <ProductDraftsCta />

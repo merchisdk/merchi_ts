@@ -37,6 +37,10 @@ export class VariationField extends Entity {
   @VariationField.property()
   public independent?: boolean;
 
+  /** Independent fields only. True sits below the group block, false above. */
+  @VariationField.property({type: Boolean})
+  public placeAfterGroups?: boolean | null;
+
   @VariationField.property()
   public name?: string;
 
