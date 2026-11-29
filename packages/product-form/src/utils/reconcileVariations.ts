@@ -69,10 +69,20 @@ function preferVariationField(current: any, desired: any): any {
   if (current.fieldType != null && desired.fieldType == null) {
     return { ...desired, ...current };
   }
+  const desiredGate = Array.isArray(desired.colourRepeatSelectedBy)
+    ? desired.colourRepeatSelectedBy
+    : undefined;
+  const currentGate = Array.isArray(current.colourRepeatSelectedBy)
+    ? current.colourRepeatSelectedBy
+    : undefined;
+  const colourRepeatSelectedBy = desiredGate && desiredGate.length
+    ? desiredGate
+    : currentGate ?? desiredGate;
   return {
     ...current,
     ...desired,
     selectedBy: desired.selectedBy ?? current.selectedBy,
+    ...(colourRepeatSelectedBy !== undefined ? { colourRepeatSelectedBy } : {}),
   };
 }
 
