@@ -5,6 +5,7 @@ import {
   colourRepeatUnlocked,
   coloursFromPickerValue,
   effectiveColourRepeatBounds,
+  jobWithCatalogColourRepeat,
   pickerValueFromColours,
 } from './colourRepeat';
 
@@ -52,6 +53,31 @@ test('extra colours unlock only for the named options', () => {
   expect(colourRepeatError('["#112233","#445566"]', field, solid)).toBeNull();
   expect(colourRepeatError('["#112233"]', { ...field, colourRepeatMin: 2 }, segmented))
     .toBe('Choose at least 2 colours');
+});
+
+test('the saved job receives the catalog colour rule', () => {
+  const product = {
+    groupVariationFields: [{
+      id: 415289,
+      colourRepeatMin: 1,
+      colourRepeatMax: 3,
+      colourRepeatSelectedBy: [{ id: 1184594 }, { id: 1184595 }],
+    }],
+  };
+  const job = jobWithCatalogColourRepeat(product, {
+    variationsGroups: [{
+      variations: [{
+        value: '1184593',
+        variationField: { id: 415289, name: 'Band color', colourRepeatMax: 3 },
+      }],
+    }],
+  });
+  expect(job.variationsGroups[0].variations[0].variationField.colourRepeatSelectedBy)
+    .toEqual([{ id: 1184594 }, { id: 1184595 }]);
+  expect(colourRepeatUnlocked(
+    job.variationsGroups[0].variations[0].variationField,
+    new Set([1184593]),
+  )).toBe(false);
 });
 
 test('a short list is invalid once the customer has started choosing', () => {

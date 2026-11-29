@@ -118,3 +118,47 @@ export function colourRepeatError(
   if (colours.length > max) return `Choose at most ${max} colours`;
   return null;
 }
+
+/**
+ * The form is seeded from the product's saved job. That job keeps the colour
+ * maximum but does not include colourRepeatSelectedBy. Copy the catalog rule
+ * onto the job so Solid stays a single colour.
+ */
+export function jobWithCatalogColourRepeat(product: any, job: any): any {
+  if (!job || typeof job !== 'object') return job;
+  const byId = new Map<number, any>();
+  for (const field of [
+    ...(product?.groupVariationFields || []),
+    ...(product?.independentVariationFields || []),
+  ]) {
+    const id = Number(field?.id);
+    if (Number.isFinite(id)) byId.set(id, field);
+  }
+  const stamp = (variation: any) => {
+    const field = variation?.variationField;
+    const catalog = byId.get(Number(field?.id));
+    if (!catalog || !Array.isArray(catalog.colourRepeatSelectedBy)) return variation;
+    if (colourRepeatTriggers(field).length) return variation;
+    return {
+      ...variation,
+      variationField: {
+        ...field,
+        colourRepeatMin: catalog.colourRepeatMin,
+        colourRepeatMax: catalog.colourRepeatMax,
+        colourRepeatSelectedBy: catalog.colourRepeatSelectedBy,
+      },
+    };
+  };
+  return {
+    ...job,
+    variations: Array.isArray(job.variations) ? job.variations.map(stamp) : job.variations,
+    variationsGroups: Array.isArray(job.variationsGroups)
+      ? job.variationsGroups.map((group: any) => ({
+          ...group,
+          variations: Array.isArray(group?.variations)
+            ? group.variations.map(stamp)
+            : group?.variations,
+        }))
+      : job.variationsGroups,
+  };
+}

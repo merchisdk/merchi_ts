@@ -29,6 +29,7 @@ import {
   productFieldsForPricingFields,
   reconcileVariations,
 } from '../utils/reconcileVariations';
+import { jobWithCatalogColourRepeat } from '../utils/colourRepeat';
 import {
   groupFieldTemplates as groupFieldTemplatesFromProduct,
   liftIndependentVariationsFromGroups,
@@ -382,7 +383,7 @@ export const MerchiProductFormProvider = ({
 }) => {
   const product = sanitizeProductVariationFields(initProduct);
   const defaultJob = liftIndependentVariationsFromGroups(
-    initJob || product.defaultJob || {},
+    jobWithCatalogColourRepeat(product, initJob || product.defaultJob || {}),
     product
   );
   const hookForm = useForm({
