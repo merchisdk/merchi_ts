@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { MerchiCheckoutTab } from '../types';
+import { advanceCheckoutTab } from '../checkoutNavigation';
 import { tabsInit, tabIdConfirm, withProductCheckoutFields } from '../tabs_utils';
 import { Merchi } from '@merchi/sdk';
 import {
@@ -491,11 +492,10 @@ export const MerchiCheckoutProvider = ({
     initTabsFromJob(updatedJob, confirmIndex >= 0 ? confirmIndex : 0);
   }
   function nextTab() {
-    const ndextIndex = activeTabIndex + 1;
-    const _tabs: any[] = [...tabs];
-    _tabs[ndextIndex].disabled = false;
-    setTabs(_tabs as []);
-    setActiveTabIndex(ndextIndex);
+    const next = advanceCheckoutTab(tabs, activeTabIndex);
+    if (!next) return;
+    setTabs(next.tabs);
+    setActiveTabIndex(next.activeTabIndex);
   }
   function setActiveTabById(tabId: string) {
     const index = tabs.findIndex((t: MerchiCheckoutTab) => t.id === tabId);
