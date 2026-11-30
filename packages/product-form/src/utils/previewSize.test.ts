@@ -1,5 +1,6 @@
 import {
   mirrorBodyFillOnSurface,
+  previewColourTemplates,
   previewScaleY,
   templateForSurface,
   templateMillimetres,
@@ -52,4 +53,16 @@ test('paints the selected size onto the shared face', () => {
   );
   expect(largest.id).toBe(3);
   expect(previewScaleY(widths, 3, surfaces)).toBe(1);
+});
+
+test('paints the hidden inside face for the selected width', () => {
+  const surfaces = [
+    { role: 'print', materialName: 'Print_outside' },
+    { role: 'print', materialName: 'Print_inside', templateId: 4 },
+  ];
+  const visible = [widths[0]];
+  const match = templateForSurface(surfaces[1], visible, widths, 1, surfaces);
+  expect(match.id).toBe(2);
+  expect(previewColourTemplates(visible, widths, 1).map((template) => template.id)).toEqual([1, 2]);
+  expect(previewColourTemplates([widths[2]], widths, 3).map((template) => template.id)).toEqual([3, 4]);
 });

@@ -77,6 +77,7 @@ import {
 } from '../../utils/draftStorage';
 import { colourPickerList } from '../../utils/colourRepeat';
 import { exportDraftPngs, templateImageSources } from '../../utils/draftExport';
+import { previewColourTemplates } from '../../utils/previewSize';
 import type { PreviewSurfaceBinding } from './DraftProductPreview';
 import { productAllowsAdditionalDesignObjects } from '../../utils/designerInputs';
 import {
@@ -326,6 +327,10 @@ export default function DraftDesignerSheet({
     [product, formValues, groupIndex],
   );
   const template = templates[Math.min(templateIndex, templates.length - 1)] || templates[0];
+  const colourTemplates = useMemo(
+    () => previewColourTemplates(templates, product?.draftTemplates || [], template?.id),
+    [templates, product?.draftTemplates, template?.id],
+  );
   const previewModel = (product?.previewModels || [])[0];
   const previewModelUrl = templateImageSources({ file: previewModel?.file }, apiUrl)[0] || '';
   const previewSurfaces = useMemo(
@@ -336,14 +341,14 @@ export default function DraftDesignerSheet({
     const drafts = open && product?.id ? loadDrafts(product.id) : [];
     const variations = variationsForGroup(formValues, groupIndex);
     const map: Record<string, DraftCanvasState> = {};
-    templates.forEach((item: any) => {
+    colourTemplates.forEach((item: any) => {
       if (item?.id == null) return;
       if (item.id === template?.id) {
         map[item.id] = state;
         return;
       }
-      // The live canvas belongs to the open template. Other faces still need
-      // their linked background colour before anyone selects them.
+      // The live canvas belongs to the open template. Other faces, including a
+      // hidden inside side, still need their linked background colour.
       const remembered = faceCanvasesRef.current[`${groupIndex}:${item.id}`];
       const saved = savedPreview(drafts, groupIndex, item.id);
       map[item.id] = seedOrSyncCanvas(
@@ -353,7 +358,7 @@ export default function DraftDesignerSheet({
       );
     });
     return map;
-  }, [open, product?.id, templates, template?.id, state, groupIndex, formValues]);
+  }, [open, product?.id, colourTemplates, template?.id, state, groupIndex, formValues]);
   const fixedSizeFieldIds = useMemo(
     () => variationsForGroup(formValues, groupIndex)
       .filter((item: any) => Number(item?.variationField?.fieldType) === EMBROIDERY)
