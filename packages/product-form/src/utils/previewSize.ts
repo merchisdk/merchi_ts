@@ -150,5 +150,30 @@ export function templateForSurface(
     faceKey(template?.name) === key && templateMillimetres(template) === activeMm
   ));
   if (sameSize) return sameSize;
+  // A side such as inside text can stay out of the designer until it is chosen.
+  // The band colour for that width still has to land on the matching face.
+  const sameSizeHidden = (catalog || []).find((template) => (
+    faceKey(template?.name) === key && templateMillimetres(template) === activeMm
+  ));
+  if (sameSizeHidden) return sameSizeHidden;
   return (visible || []).find((template) => faceKey(template?.name) === key) || inVisible || null;
+}
+
+/** Visible designs, plus hidden same-width sides that still need band colour. */
+export function previewColourTemplates(
+  visible: any[],
+  catalog: any[],
+  activeTemplateId: number | null | undefined,
+): any[] {
+  const shown = visible || [];
+  const active = (catalog || []).find((template) => Number(template?.id) === Number(activeTemplateId))
+    || shown.find((template) => Number(template?.id) === Number(activeTemplateId));
+  const activeMm = active ? templateMillimetres(active) : null;
+  if (activeMm == null) return shown;
+  const seen = new Set(shown.map((template) => Number(template?.id)));
+  const extras = (catalog || []).filter((template) => {
+    const id = Number(template?.id);
+    return !seen.has(id) && templateMillimetres(template) === activeMm;
+  });
+  return [...shown, ...extras];
 }
