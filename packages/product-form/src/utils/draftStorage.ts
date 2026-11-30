@@ -55,15 +55,20 @@ export function clearDraftWork(productId: number | string): void {
 export function clearOtherProductDrafts(productId: number | string): void {
   if (typeof window === 'undefined' || productId == null) return;
   const keep = String(productId);
-  const stale: string[] = [];
-  for (let index = 0; index < window.localStorage.length; index += 1) {
-    const key = window.localStorage.key(index);
-    if (!key) continue;
-    const prefix = DRAFT_WORK_PREFIXES.find((item) => key.startsWith(item));
-    if (!prefix) continue;
-    if (key.slice(prefix.length) !== keep) stale.push(key);
+  try {
+    const storage = window.localStorage;
+    const stale: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (!key) continue;
+      const prefix = DRAFT_WORK_PREFIXES.find((item) => key.startsWith(item));
+      if (!prefix) continue;
+      if (key.slice(prefix.length) !== keep) stale.push(key);
+    }
+    stale.forEach((key) => storage.removeItem(key));
+  } catch {
+    // Background cleanup is optional when browser storage is unavailable.
   }
-  stale.forEach((key) => window.localStorage.removeItem(key));
 }
 
 export type ArtworkPath = 'self' | 'service';
@@ -88,7 +93,11 @@ export function saveArtworkPath(
   path: ArtworkPath,
 ): void {
   if (typeof window === 'undefined' || productId == null) return;
-  window.localStorage.setItem(artworkPathKey(productId), path);
+  try {
+    window.localStorage.setItem(artworkPathKey(productId), path);
+  } catch {
+    // The artwork choice remains available in the open form.
+  }
 }
 
 export type DesignMethod = 'designer' | 'templates';
@@ -120,7 +129,11 @@ export function saveDesignMethod(
   method: DesignMethod,
 ): void {
   if (typeof window === 'undefined' || productId == null) return;
-  window.localStorage.setItem(designMethodKey(productId), method);
+  try {
+    window.localStorage.setItem(designMethodKey(productId), method);
+  } catch {
+    // The designer can open even when the browser cannot remember this preference.
+  }
 }
 
 export function templateUploadsKey(productId: number | string): string {

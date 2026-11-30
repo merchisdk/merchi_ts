@@ -43,7 +43,7 @@ const product = {
 };
 const saved = [{ productId: 44, groupIndex: 0, templateData: [{ templateId: 1, draft: 'data:a', canvasPreview: 'data:b' }] }];
 
-async function fixture(t, { storage, strict = false, currentProduct = product, formValues = {}, artworkPath } = {}) {
+async function fixture(t, { storage, strict = false, currentProduct = product, formValues = {}, artworkPath, blockedStorage = false } = {}) {
   let opened = 0;
   const context = {
     apiUrl: 'https://api.example.test/v6/', product: currentProduct, job: {},
@@ -67,6 +67,12 @@ async function fixture(t, { storage, strict = false, currentProduct = product, f
   }
   if (storage !== undefined) window.localStorage.setItem('productDraftTemplate-44', storage);
   if (artworkPath) window.localStorage.setItem('productArtworkPath-44', artworkPath);
+  if (blockedStorage) {
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() { throw new DOMException('Blocked', 'SecurityError'); },
+    });
+  }
   const previousAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const errors = [], messages = [];
@@ -120,6 +126,16 @@ test('completed saved artwork appears only after hydration and preserves SSR nod
   const f = await fixture(t, { storage: JSON.stringify(saved) });
   assert.ok(f.container.textContent.includes('Draft saved'));
   assert.equal(window.localStorage.getItem('productDraftTemplate-44'), JSON.stringify(saved));
+});
+
+test('blocked browser storage lets shoppers choose an artwork option and open the designer', async t => {
+  const f = await fixture(t, { blockedStorage: true });
+  await f.click('Free design service');
+  assert.equal(f.container.querySelector('button[aria-selected="true"]').textContent, 'Free design service');
+  await f.click('Design myself');
+  await f.click('Open Designer');
+  assert.equal(f.opened(), 1);
+  assert.deepEqual(f.errors, []);
 });
 
 test('StrictMode hydrates completed artwork without resetting or deleting it', async t => {
