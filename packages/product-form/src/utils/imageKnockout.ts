@@ -17,6 +17,7 @@ import {
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   imageUsesAlphaChannel,
   resolveKnockoutColourMode,
+  renderColourAwareKnockoutCanvas,
   type KnockoutMaskSource,
 } from './imageKnockoutColour';
 export {
@@ -99,6 +100,19 @@ export function renderKnockoutCanvas(
   if (!sampleCtx) return null;
   sampleCtx.drawImage(source, 0, 0, sampleWidth, sampleHeight);
   const sampled = sampleCtx.getImageData(0, 0, sampleWidth, sampleHeight);
+  const relief = resolveKnockoutRelief(options);
+  const colourMode = resolveKnockoutColourMode(options, relief);
+  if (relief !== 'flat' && colourMode === 'auto' && options?.bandColour) {
+    const colourCanvas = renderColourAwareKnockoutCanvas(
+      { width: sampleWidth, height: sampleHeight, data: sampled.data },
+      sampleWidth,
+      sampleHeight,
+      fill,
+      options,
+      referenceSize,
+    );
+    if (colourCanvas) return colourCanvas;
+  }
   const mask = renderKnockoutMaskCanvas(
     { width: sampleWidth, height: sampleHeight, data: sampled.data },
     options,
@@ -110,7 +124,6 @@ export function renderKnockoutCanvas(
   output.height = sampleHeight;
   const ctx = output.getContext('2d');
   if (!ctx) return null;
-  const relief = resolveKnockoutRelief(options);
   const bandOpts = {
     bandColour: options?.bandColour || '',
     insideColourHint: options?.insideColourHint ?? (fill || undefined),
