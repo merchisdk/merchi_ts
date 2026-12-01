@@ -2,14 +2,17 @@ import { cssFontFamily } from './draftFonts';
 import {
   bboxToPixels,
   bodyColourBounds,
+  debossOptionsForObject,
   isFullArtboardFill,
+  knockoutOptionsForRender,
   paintBodyFillTexture,
   regionsForRole,
+  usesImageKnockout,
   variationCanvasContent,
 } from './draftTemplates';
 import { renderEngravedTextCanvas } from './engravedEffect';
+import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
-import { usesImageKnockout } from './draftTemplates';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
 
 export interface PrintFrame {
@@ -17,6 +20,12 @@ export interface PrintFrame {
   y: number;
   width: number;
   height: number;
+}
+
+export interface PrintTextureHooks {
+  renderKnockoutCanvas?: typeof renderKnockoutCanvas;
+  renderEngravedTextCanvas?: typeof renderEngravedTextCanvas;
+  legacy193TextEngrave?: boolean;
 }
 
 export interface PrintDrawContext {
@@ -108,8 +117,11 @@ export function   drawPrintTexture(
   destWidth: number,
   destHeight: number,
   background?: string,
-  options?: { mirrorBodyFill?: boolean; template?: any },
+  options?: { mirrorBodyFill?: boolean; template?: any; hooks?: PrintTextureHooks },
 ): void {
+  const hooks = options?.hooks;
+  const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
+  const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
   ctx.clearRect(0, 0, destWidth, destHeight);
   ctx.fillStyle = background || bodyColourFromDesign(state);
   ctx.fillRect(0, 0, destWidth, destHeight);
@@ -135,7 +147,7 @@ export function   drawPrintTexture(
   ctx.translate(-area.x, -area.y);
   const referenceHeight = Number(state?.height) || area.height;
   for (const obj of printObjects(state)) {
-    drawObject(ctx, obj, images, options?.template, referenceHeight);
+    drawObject(ctx, obj, images, state, options?.template, referenceHeight, hooks);
   }
   ctx.restore();
 }
@@ -144,9 +156,13 @@ function drawObject(
   ctx: PrintDrawContext,
   obj: DraftCanvasObject,
   images: Map<string, unknown>,
+  state: DraftCanvasState | null | undefined,
   template?: any,
   referenceHeight = DEFAULT_ARTBOARD.height,
+  hooks?: PrintTextureHooks,
 ): void {
+  const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
+  const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
   ctx.save();
   ctx.translate(obj.x || 0, obj.y || 0);
   ctx.rotate(((obj.rotation || 0) * Math.PI) / 180);
@@ -154,10 +170,11 @@ function drawObject(
   if (obj.type === 'text') {
     const options = knockoutOptionsFromObject(obj, template);
     const engraved = Boolean(obj.engravedDepth ?? options.engravedDepth);
-    if (engraved) {
-      const raster = renderEngravedTextCanvas(
+    if (engraved && !hooks?.legacy193TextEngrave) {
+      const raster = rasterText(
         { ...obj, engravedDepth: true },
         referenceHeight,
+        state ? debossOptionsForObject(state, obj) : undefined,
       );
       if (raster) {
         ctx.drawImage(raster, 0, 0, obj.width || 0, obj.height || 0);
@@ -179,17 +196,27 @@ function drawObject(
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
       const x = align === 'center' ? (obj.width || 0) / 2 : align === 'right' ? (obj.width || 0) : 0;
-      ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+      if (engraved && hooks?.legacy193TextEngrave) {
+        ctx.save();
+        ctx.shadowColor = LEGACY_193_TEXT_SHADOW.shadowColor;
+        ctx.shadowBlur = LEGACY_193_TEXT_SHADOW.shadowBlur;
+        ctx.shadowOffsetX = LEGACY_193_TEXT_SHADOW.shadowOffsetX;
+        ctx.shadowOffsetY = LEGACY_193_TEXT_SHADOW.shadowOffsetY;
+        ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+        ctx.restore();
+      } else {
+        ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+      }
     }
   } else if (obj.type === 'image' && obj.src && images.has(obj.src)) {
     const source = images.get(obj.src);
     if (usesImageKnockout(obj)) {
-      const knockout = renderKnockoutCanvas(
+      const knockout = knock(
         source as CanvasImageSource,
         obj.width || 0,
         obj.height || 0,
         obj.fill || '#111111',
-        knockoutOptionsFromObject(obj, template),
+        state ? knockoutOptionsForRender(state, obj, template) : knockoutOptionsFromObject(obj, template),
         referenceHeight,
       );
       if (knockout) {

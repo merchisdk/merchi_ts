@@ -10,7 +10,11 @@ import {
   DraftKnockoutOptions,
   FieldType,
 } from './types';
-import { DEFAULT_KNOCKOUT_WHITE_THRESHOLD, knockoutBindingForFields } from './imageKnockout';
+import {
+  DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+  knockoutBindingForFields,
+  knockoutOptionsFromObject,
+} from './imageKnockout';
 import { DEFAULT_DRAFT_FONT, cssFontFamily } from './draftFonts';
 import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
@@ -1205,10 +1209,71 @@ export function imageFillSourceFieldId(
   return reverse?.fieldId != null ? Number(reverse.fieldId) : undefined;
 }
 
+export function bandSurfaceColourForObject(
+  state: DraftCanvasState,
+  obj?: DraftCanvasObject,
+): string {
+  const width = Number(state.width) || 1000;
+  const height = Number(state.height) || 500;
+  const rects = (state.objects || []).filter((item) => item.type === 'rect' && item.fill);
+  if (obj) {
+    const atPoint = rects.find((item) => (
+      obj.x >= item.x
+      && obj.y >= item.y
+      && obj.x < item.x + item.width
+      && obj.y < item.y + item.height
+    ));
+    if (atPoint?.fill) return atPoint.fill;
+  }
+  const body = rects.find((item) => item.artworkRole === 'body_colour_fill')
+    || rects.find((item) => isFullArtboardFill(item, width, height))
+    || rects[0];
+  return body?.fill || '#f4f4f5';
+}
+
 export function usesImageKnockout(obj: DraftCanvasObject | null | undefined): boolean {
   return obj?.type === 'image'
     && obj.artworkRole === 'image_fill'
     && Boolean(obj.fill);
+}
+
+export function usesDebossedArtwork(obj: DraftCanvasObject | null | undefined): boolean {
+  return Boolean(obj?.engravedDepth)
+    && ((obj?.type === 'image' && obj.artworkRole === 'image_fill')
+      || obj?.type === 'text');
+}
+
+export function knockoutOptionsForRender(
+  state: DraftCanvasState,
+  obj: DraftCanvasObject,
+  template?: any,
+): DraftKnockoutOptions {
+  const options = knockoutOptionsFromObject(obj, template);
+  if (!options.engravedDepth) return options;
+  const deboss = debossOptionsForObject(state, obj);
+  return {
+    ...options,
+    bandColour: deboss.bandColour,
+    insideColourHint: deboss.insideColourHint,
+    insideBlend: deboss.insideBlend,
+  };
+}
+
+export function debossOptionsForObject(
+  state: DraftCanvasState,
+  obj: DraftCanvasObject,
+): { bandColour: string; insideColourHint?: string; insideBlend?: number } {
+  const bandColour = bandSurfaceColourForObject(state, obj);
+  const insideColourHint = obj.fill;
+  const dualLayerHint = Boolean(
+    insideColourHint
+    && bandColour.toLowerCase() !== insideColourHint.toLowerCase(),
+  );
+  return {
+    bandColour,
+    insideColourHint: dualLayerHint ? insideColourHint : undefined,
+    insideBlend: dualLayerHint ? 0.16 : undefined,
+  };
 }
 
 /** Stamp designer-added images with image_fill knockout when the template defines that binding. */

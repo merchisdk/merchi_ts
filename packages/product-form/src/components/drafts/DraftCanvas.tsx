@@ -14,11 +14,13 @@ import {
   movementLimitForObject,
   printAreaGuides,
   renderSwirlCanvas,
+  debossOptionsForObject,
+  knockoutOptionsForRender,
   unclipTextBox,
   usesImageKnockout,
 } from '../../utils/draftTemplates';
 import { renderEngravedTextCanvas } from '../../utils/engravedEffect';
-import { knockoutOptionsFromObject, renderKnockoutCanvas } from '../../utils/imageKnockout';
+import { renderKnockoutCanvas } from '../../utils/imageKnockout';
 import { useHtmlImage } from './useHtmlImage';
 
 function SwirlFill({
@@ -81,6 +83,7 @@ function fitView(width: number, height: number, artW: number, artH: number) {
 const CanvasImage = React.forwardRef(function CanvasImage(
   {
     obj,
+    state,
     template,
     listening,
     onSelect,
@@ -90,6 +93,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     dragBoundFunc,
   }: {
     obj: DraftCanvasObject;
+    state: DraftCanvasState;
     template?: any;
     listening: boolean;
     onSelect: () => void;
@@ -108,10 +112,10 @@ const CanvasImage = React.forwardRef(function CanvasImage(
       obj.width,
       obj.height,
       obj.fill || '#111111',
-      knockoutOptionsFromObject(obj, template),
-      Number(template?.height),
+      knockoutOptionsForRender(state, obj, template),
+      Number(template?.height) || state.height,
     );
-  }, [image, obj, template]);
+  }, [image, obj, state, template]);
   const shownImage = knockout || image;
   React.useEffect(() => {
     if (!image || !obj.lockAspectRatio) return;
@@ -191,6 +195,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
 
 function EngravedTextRaster({
   obj,
+  state,
   referenceSize,
   listening,
   onSelect,
@@ -200,6 +205,7 @@ function EngravedTextRaster({
   allowScale,
 }: {
   obj: DraftCanvasObject;
+  state: DraftCanvasState;
   referenceSize?: number;
   listening: boolean;
   onSelect: () => void;
@@ -208,9 +214,10 @@ function EngravedTextRaster({
   allowRotation?: boolean;
   allowScale?: boolean;
 }) {
+  const deboss = useMemo(() => debossOptionsForObject(state, obj), [obj, state]);
   const raster = useMemo(
-    () => renderEngravedTextCanvas(obj, referenceSize),
-    [referenceSize, obj.align, obj.engravedDepth, obj.fill, obj.fontFamily, obj.fontSize, obj.height, obj.text, obj.width],
+    () => renderEngravedTextCanvas(obj, referenceSize, deboss),
+    [deboss, referenceSize, obj.align, obj.engravedDepth, obj.fill, obj.fontFamily, obj.fontSize, obj.height, obj.text, obj.width],
   );
   if (!raster) return null;
   return (
@@ -707,6 +714,7 @@ function DraftCanvas({
                     <EngravedTextRaster
                       key={obj.id}
                       obj={shown}
+                      state={state}
                       referenceSize={Number(template?.height) || state.height}
                       listening={!pinching}
                       allowRotation={transformPolicy?.allowRotation !== false}
@@ -754,6 +762,7 @@ function DraftCanvas({
                     else delete nodeRefs.current[obj.id];
                   }}
                   obj={obj}
+                  state={state}
                   template={template}
                   listening={!pinching}
                   allowRotation={transformPolicy?.allowRotation !== false}

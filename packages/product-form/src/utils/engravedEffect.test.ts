@@ -1,4 +1,6 @@
 import {
+  bandLuminance,
+  debossShadingForBand,
   engravedMetricsForSize,
   parseCssHexColour,
   shadeCssColour,
@@ -16,6 +18,14 @@ test('engravedMetricsForSize grows with band height', () => {
 test('shadeCssColour darkens hex colours', () => {
   expect(parseCssHexColour('#0066cc')).toEqual({ r: 0, g: 102, b: 204 });
   expect(shadeCssColour('#0066cc', -0.2)).toBe('#0052a3');
+});
+
+test('debossShadingForBand softens shadow on dark bands', () => {
+  const white = debossShadingForBand(bandLuminance('#ffffff'));
+  const red = debossShadingForBand(bandLuminance('#cc0000'));
+  expect(white.shadowOpacityScale).toBeGreaterThan(red.shadowOpacityScale);
+  expect(red.shadowBlurScale).toBeGreaterThan(white.shadowBlurScale);
+  expect(red.shadowBlendToRecess).toBeGreaterThan(0);
 });
 
 test('knockoutBindingForFields matches target field not just first colour binding', () => {

@@ -1,6 +1,6 @@
 import type { DraftCanvasObject, DraftFieldBinding, DraftKnockoutOptions } from './types';
 import {
-  applyEngravedFillFromMask,
+  applyDebossFromMask,
   engravedMetricsForSize,
   renderEngravedTextCanvas,
 } from './engravedEffect';
@@ -122,18 +122,29 @@ export function renderKnockoutCanvas(
   output.height = sampleHeight;
   const ctx = output.getContext('2d');
   if (!ctx) return null;
-  if (options?.engravedDepth) {
+  if (options?.engravedDepth && options.bandColour) {
     const metrics = engravedMetricsForSize(
       referenceSize ?? Math.max(sampleWidth, sampleHeight),
     );
-    applyEngravedFillFromMask(
+    applyDebossFromMask(
       ctx,
       mask,
       sampleWidth,
       sampleHeight,
-      fill || '#111111',
+      {
+        bandColour: options.bandColour,
+        insideColourHint: options.insideColourHint ?? (fill || undefined),
+        insideBlend: options.insideBlend,
+        darkenFactor: options.darkenFactor,
+      },
       metrics,
     );
+  } else if (options?.engravedDepth) {
+    ctx.fillStyle = fill || '#111111';
+    ctx.fillRect(0, 0, sampleWidth, sampleHeight);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(mask, 0, 0, sampleWidth, sampleHeight);
+    ctx.globalCompositeOperation = 'source-over';
   } else {
     ctx.fillStyle = fill || '#111111';
     ctx.fillRect(0, 0, sampleWidth, sampleHeight);
