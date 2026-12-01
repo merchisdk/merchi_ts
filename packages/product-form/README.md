@@ -253,6 +253,45 @@ Pass `showPriceMatrix={false}` to hide a placed `ProductPriceMatrix`.
 />
 ```
 
+## Engraved image knockout (preview)
+
+For engraved products, uploaded logos can render as a cut-through mask filled with a linked colour field (the same pattern as `text_fill` for message text). Products without an `image_fill` binding keep the previous full-colour image behaviour.
+
+Add bindings on each draft template's `customisationMap`:
+
+```json
+{
+  "fieldBindings": [
+    {
+      "fieldId": 419181,
+      "role": "image_fill",
+      "targetFieldId": 123456,
+      "knockout": {
+        "whiteThreshold": 248,
+        "engravedDepth": false
+      }
+    },
+    {
+      "fieldId": 419181,
+      "role": "text_fill",
+      "targetFieldId": 419066,
+      "editor": { "allowTextColour": false },
+      "knockout": { "engravedDepth": false }
+    }
+  ],
+  "knockoutDefaults": {
+    "whiteThreshold": 248
+  }
+}
+```
+
+- `fieldId` on an `image_fill` row is the **colour source** variation (for example Inside color). `targetFieldId` is the **file upload** field that receives the mask.
+- Alternatively, bind the upload field directly: `{ "fieldId": <uploadFieldId>, "role": "image_fill", "targetFieldId": <colourFieldId> }`.
+- `whiteThreshold` (0-255, default 248): pixels at or above this value are treated as transparent when the file has no alpha (JPG or solid white background).
+- `engravedDepth`: optional subtle inner shading on knockout text and logos. Off by default.
+
+Patch templates through the Merchi API on product draft templates (`customisationMap.fieldBindings`).
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.

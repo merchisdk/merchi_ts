@@ -7,8 +7,10 @@ import {
   DraftCanvasState,
   DraftEditorPermissions,
   DraftFieldBinding,
+  DraftKnockoutOptions,
   FieldType,
 } from './types';
+import { DEFAULT_KNOCKOUT_WHITE_THRESHOLD } from './imageKnockout';
 import { DEFAULT_DRAFT_FONT, cssFontFamily } from './draftFonts';
 import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
@@ -1096,6 +1098,67 @@ export function inferTextTargetFieldId(
   return textField?.id != null ? Number(textField.id) : undefined;
 }
 
+export function mergeKnockoutOptions(
+  template: any,
+  ...fieldIds: number[]
+): DraftKnockoutOptions {
+  const defaults = template?.customisationMap?.knockoutDefaults || {};
+  const merged: DraftKnockoutOptions = {
+    whiteThreshold: Number.isFinite(Number(defaults.whiteThreshold))
+      ? Number(defaults.whiteThreshold)
+      : DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+    engravedDepth: Boolean(defaults.engravedDepth),
+  };
+  for (const fieldId of fieldIds) {
+    const binding = bindingForField(fieldBindingsFrom(template), fieldId);
+    if (!binding?.knockout) continue;
+    if (Number.isFinite(Number(binding.knockout.whiteThreshold))) {
+      merged.whiteThreshold = Number(binding.knockout.whiteThreshold);
+    }
+    if (typeof binding.knockout.engravedDepth === 'boolean') {
+      merged.engravedDepth = binding.knockout.engravedDepth;
+    }
+  }
+  return merged;
+}
+
+export function inferImageTargetFieldId(
+  field: any,
+  template: any,
+  linkedFields: any[] = [],
+): number | undefined {
+  const binding = bindingForField(fieldBindingsFrom(template), field?.id);
+  if (binding?.role === 'image_fill' && binding?.targetFieldId != null) {
+    return Number(binding.targetFieldId);
+  }
+  const imageField = linkedFields.find(
+    (item) => canvasKindForField(item) === 'image' && item?.id != null,
+  );
+  return imageField?.id != null ? Number(imageField.id) : undefined;
+}
+
+/** Colour variation that drives knockout fill for an image field, if any. */
+export function imageFillSourceFieldId(
+  imageFieldId: any,
+  template: any,
+): number | undefined {
+  const binding = bindingForField(fieldBindingsFrom(template), imageFieldId);
+  if (binding?.role === 'image_fill' && binding?.targetFieldId != null) {
+    return Number(binding.targetFieldId);
+  }
+  const reverse = fieldBindingsFrom(template).find((item) => (
+    item.role === 'image_fill'
+    && Number(item.targetFieldId) === Number(imageFieldId)
+  ));
+  return reverse?.fieldId != null ? Number(reverse.fieldId) : undefined;
+}
+
+export function usesImageKnockout(obj: DraftCanvasObject | null | undefined): boolean {
+  return obj?.type === 'image'
+    && obj.artworkRole === 'image_fill'
+    && Boolean(obj.fill);
+}
+
 export function fitInside(
   box: { x: number; y: number; width: number; height: number },
   contentWidth: number,
@@ -1361,12 +1424,27 @@ export function seedOrSyncCanvas(
 
   for (const variation of linked) {
     const field = variation?.variationField;
-    if (resolveArtworkRole(field, template, linkedFields) !== 'text_fill') continue;
+    const role = resolveArtworkRole(field, template, linkedFields);
+    if (role !== 'text_fill' && role !== 'image_fill') continue;
     const index = objects.findIndex(
       (obj) => obj.merchiFieldId === field?.id && obj.type === 'rect'
     );
     if (index >= 0) objects.splice(index, 1);
   }
+
+  const applyKnockoutStyle = (
+    targetFieldId: number | undefined,
+    fill?: string,
+    colourFieldId?: number,
+    imageFieldId?: number,
+  ) => {
+    if (colourFieldId == null || targetFieldId == null) return {};
+    const options = mergeKnockoutOptions(template, colourFieldId, imageFieldId ?? targetFieldId);
+    return {
+      engravedDepth: Boolean(options.engravedDepth),
+      knockoutWhiteThreshold: options.whiteThreshold,
+    };
+  };
 
   const applyColourToText = (targetFieldId: number | undefined, fill?: string, colourFieldId?: number) => {
     if (!fill || targetFieldId == null) return false;
@@ -1374,7 +1452,35 @@ export function seedOrSyncCanvas(
     if (!textObj) return false;
     textObj.fill = fill;
     textObj.colourFieldId = colourFieldId;
+    Object.assign(textObj, applyKnockoutStyle(targetFieldId, fill, colourFieldId, targetFieldId));
     return true;
+  };
+
+  const applyKnockoutToImage = (
+    targetFieldId: number | undefined,
+    fill?: string,
+    colourFieldId?: number,
+  ) => {
+    if (!fill || targetFieldId == null) return false;
+    const imageObj = objects.find((obj) => obj.merchiFieldId === targetFieldId && obj.type === 'image');
+    if (!imageObj) return false;
+    imageObj.fill = fill;
+    imageObj.colourFieldId = colourFieldId;
+    imageObj.artworkRole = 'image_fill';
+    Object.assign(imageObj, applyKnockoutStyle(targetFieldId, fill, colourFieldId, targetFieldId));
+    return true;
+  };
+
+  const syncImageKnockoutFromSource = (imageObj: DraftCanvasObject, imageFieldId: number) => {
+    const sourceId = imageFillSourceFieldId(imageFieldId, template);
+    if (sourceId == null) return;
+    const colourVar = linked.find((item) => Number(item?.variationField?.id) === Number(sourceId));
+    const colourContent = variationCanvasContent(colourVar);
+    if (!colourContent.fill) return;
+    imageObj.fill = colourContent.fill;
+    imageObj.colourFieldId = sourceId;
+    imageObj.artworkRole = 'image_fill';
+    Object.assign(imageObj, applyKnockoutStyle(imageFieldId, colourContent.fill, sourceId, imageFieldId));
   };
 
   const placeObject = (
@@ -1470,7 +1576,7 @@ export function seedOrSyncCanvas(
     const content = variationCanvasContent(variation);
     if (!content.kind || fieldId == null || detached.has(fieldId) || multiIds.has(Number(fieldId))) continue;
     const role = resolveArtworkRole(field, template, linkedFields);
-    if (role === 'text_fill') continue;
+    if (role === 'text_fill' || role === 'image_fill') continue;
 
     const found = objects.find((obj) => obj.merchiFieldId === fieldId);
     if (found) {
@@ -1501,6 +1607,7 @@ export function seedOrSyncCanvas(
       if (content.kind === 'rect' && content.fill) found.fill = content.fill;
       if (found.type === 'image') {
         found.lockAspectRatio = shouldLockImageAspect(field, template);
+        if (fieldId != null) syncImageKnockoutFromSource(found, Number(fieldId));
       }
       if (found.type === 'rect') {
         found.locked = true;
@@ -1513,7 +1620,14 @@ export function seedOrSyncCanvas(
     if (content.kind === 'text' && !content.text) continue;
     if (content.kind === 'image' && !content.src) continue;
     if (content.kind === 'rect' && !content.fill) continue;
-    placeObject(content.kind, role, field, fieldId, content, variation?.textStyle);
+    const placedRole = role === 'image' && imageFillSourceFieldId(fieldId, template) != null
+      ? 'image_fill'
+      : role;
+    placeObject(content.kind, placedRole, field, fieldId, content, variation?.textStyle);
+    if (content.kind === 'image') {
+      const placed = objects.find((obj) => obj.merchiFieldId === fieldId && obj.type === 'image');
+      if (placed) syncImageKnockoutFromSource(placed, Number(fieldId));
+    }
   }
 
   for (const variation of linked) {
@@ -1522,9 +1636,15 @@ export function seedOrSyncCanvas(
     const content = variationCanvasContent(variation);
     if (fieldId == null || detached.has(fieldId) || !content.fill) continue;
     const role = resolveArtworkRole(field, template, linkedFields);
-    if (role !== 'text_fill') continue;
-    const targetId = inferTextTargetFieldId(field, template, linkedFields);
-    applyColourToText(targetId, content.fill, fieldId);
+    if (role === 'text_fill') {
+      const targetId = inferTextTargetFieldId(field, template, linkedFields);
+      applyColourToText(targetId, content.fill, fieldId);
+      continue;
+    }
+    if (role === 'image_fill') {
+      const targetId = inferImageTargetFieldId(field, template, linkedFields);
+      applyKnockoutToImage(targetId, content.fill, fieldId);
+    }
   }
 
   if (multiBackground) {

@@ -7,6 +7,8 @@ import {
   regionsForRole,
   variationCanvasContent,
 } from './draftTemplates';
+import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
+import { usesImageKnockout } from './draftTemplates';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
 
 export interface PrintFrame {
@@ -97,7 +99,7 @@ export function bodyColourFromDesign(
   return '#f4f4f5';
 }
 
-export function drawPrintTexture(
+export function   drawPrintTexture(
   ctx: PrintDrawContext,
   state: DraftCanvasState | null | undefined,
   area: PrintFrame,
@@ -105,7 +107,7 @@ export function drawPrintTexture(
   destWidth: number,
   destHeight: number,
   background?: string,
-  options?: { mirrorBodyFill?: boolean },
+  options?: { mirrorBodyFill?: boolean; template?: any },
 ): void {
   ctx.clearRect(0, 0, destWidth, destHeight);
   ctx.fillStyle = background || bodyColourFromDesign(state);
@@ -131,7 +133,7 @@ export function drawPrintTexture(
   ctx.scale(destWidth / Math.max(area.width, 1), destHeight / Math.max(area.height, 1));
   ctx.translate(-area.x, -area.y);
   for (const obj of printObjects(state)) {
-    drawObject(ctx, obj, images);
+    drawObject(ctx, obj, images, options?.template);
   }
   ctx.restore();
 }
@@ -140,6 +142,7 @@ function drawObject(
   ctx: PrintDrawContext,
   obj: DraftCanvasObject,
   images: Map<string, unknown>,
+  template?: any,
 ): void {
   ctx.save();
   ctx.translate(obj.x || 0, obj.y || 0);
@@ -155,7 +158,23 @@ function drawObject(
     const x = align === 'center' ? (obj.width || 0) / 2 : align === 'right' ? (obj.width || 0) : 0;
     ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
   } else if (obj.type === 'image' && obj.src && images.has(obj.src)) {
-    ctx.drawImage(images.get(obj.src), 0, 0, obj.width || 0, obj.height || 0);
+    const source = images.get(obj.src);
+    if (usesImageKnockout(obj)) {
+      const knockout = renderKnockoutCanvas(
+        source as CanvasImageSource,
+        obj.width || 0,
+        obj.height || 0,
+        obj.fill || '#111111',
+        knockoutOptionsFromObject(obj, template),
+      );
+      if (knockout) {
+        ctx.drawImage(knockout, 0, 0, obj.width || 0, obj.height || 0);
+      } else if (source) {
+        ctx.drawImage(source, 0, 0, obj.width || 0, obj.height || 0);
+      }
+    } else if (source) {
+      ctx.drawImage(source, 0, 0, obj.width || 0, obj.height || 0);
+    }
   }
   ctx.restore();
 }

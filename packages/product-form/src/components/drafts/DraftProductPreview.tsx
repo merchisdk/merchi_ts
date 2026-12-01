@@ -233,7 +233,10 @@ async function mountPreview(
         size.width,
         size.height,
         bodyColourFromDesign(canvasState, props.variations),
-        { mirrorBodyFill: mirrorBodyFillOnSurface(surface.materialName) },
+        {
+          mirrorBodyFill: mirrorBodyFillOnSurface(surface.materialName),
+          template,
+        },
       );
       entry.texture.needsUpdate = true;
       mats.forEach((mat) => {
