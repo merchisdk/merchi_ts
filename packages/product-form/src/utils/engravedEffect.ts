@@ -33,10 +33,45 @@ export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
   };
 }
 
-function bandLuminance(fill: string): number {
+export function bandLuminance(fill: string): number {
   const rgb = parseCssHexColour(fill);
   if (!rgb) return 0.5;
   return (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+}
+
+interface BandDebossShading {
+  shadowShade: number;
+  shadowBlurScale: number;
+  shadowOpacityScale: number;
+  shadowOffsetScale: number;
+  highlightLift: number;
+  highlightOpacityScale: number;
+  shadowBlendToRecess: number;
+}
+
+/** Stronger inner shadow on light bands; soft wide falloff on saturated/dark bands. */
+export function debossShadingForBand(lum: number): BandDebossShading {
+  if (lum >= 0.82) {
+    return {
+      shadowShade: -0.32,
+      shadowBlurScale: 1.1,
+      shadowOpacityScale: 1.1,
+      shadowOffsetScale: 1,
+      highlightLift: 0.12,
+      highlightOpacityScale: 1.15,
+      shadowBlendToRecess: 0,
+    };
+  }
+  const t = Math.min(1, Math.max(0, (0.82 - lum) / 0.62));
+  return {
+    shadowShade: -0.32 + t * 0.22,
+    shadowBlurScale: 1.08 + t * 1.05,
+    shadowOpacityScale: 0.36 + (1 - t) * 0.38,
+    shadowOffsetScale: 1 - t * 0.28,
+    highlightLift: 0.09,
+    highlightOpacityScale: 0.68,
+    shadowBlendToRecess: t * 0.58,
+  };
 }
 
 /**
@@ -192,11 +227,11 @@ function finalizeDebossEdges(
       out.data[offset + 3] = 0;
       continue;
     }
-    if (t < 0.88) {
-      const mix = Math.min(1, Math.max(0, (t - 0.15) / 0.73));
+    if (t < 0.9) {
+      const mix = Math.min(1, Math.max(0, (t - 0.12) / 0.78));
       const avg = (out.data[offset] + out.data[offset + 1] + out.data[offset + 2]) / 3;
       const floorAvg = (recessRgb.r + recessRgb.g + recessRgb.b) / 3;
-      if (avg < floorAvg * 0.72) {
+      if (avg < floorAvg * 0.78) {
         const pull = 1 - mix;
         out.data[offset] = Math.round(out.data[offset] * mix + recessRgb.r * pull);
         out.data[offset + 1] = Math.round(out.data[offset + 1] * mix + recessRgb.g * pull);
@@ -222,11 +257,11 @@ export function applyDebossFromMask(
 ): void {
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
   const lum = bandLuminance(deboss.bandColour);
-  const lightBand = lum > 0.82;
+  const shade = debossShadingForBand(lum);
   const recess = recessColour(deboss);
   const recessRgb = parseCssHexColour(recess) || { r: 40, g: 40, b: 40 };
-  const shadowOx = metrics.shadowOffset;
-  const shadowOy = metrics.shadowOffset;
+  const shadowOx = metrics.shadowOffset * shade.shadowOffsetScale;
+  const shadowOy = metrics.shadowOffset * shade.shadowOffsetScale;
   const hiOx = metrics.highlightOffset;
   const hiOy = metrics.highlightOffset;
 
@@ -237,8 +272,11 @@ export function applyDebossFromMask(
   ctx.drawImage(smoothMask, 0, 0, width, height);
   ctx.globalCompositeOperation = 'source-over';
 
-  const shadowFill = shadeCssColour(deboss.bandColour, lightBand ? -0.32 : -0.26);
-  const shadowBlur = metrics.blur * (lightBand ? 1.1 : 1);
+  const shadowPeak = shadeCssColour(deboss.bandColour, shade.shadowShade);
+  const shadowFill = shade.shadowBlendToRecess > 0
+    ? blendCssColours(recess, shadowPeak, shade.shadowBlendToRecess)
+    : shadowPeak;
+  const shadowBlur = metrics.blur * shade.shadowBlurScale;
   // Lip above casts down: clip dark layer with mask shifted up-left (not down-right).
   const shadow = innerOverlay(
     smoothMask,
@@ -252,25 +290,25 @@ export function applyDebossFromMask(
   if (shadow) {
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = metrics.shadowOpacity * (lightBand ? 1.1 : 1);
+    ctx.globalAlpha = metrics.shadowOpacity * shade.shadowOpacityScale;
     ctx.drawImage(shadow, 0, 0, width, height);
     ctx.restore();
   }
 
-  const highlightFill = shadeCssColour(deboss.bandColour, lightBand ? 0.12 : 0.09);
+  const highlightFill = shadeCssColour(deboss.bandColour, shade.highlightLift);
   const highlight = innerOverlay(
     smoothMask,
     width,
     height,
     hiOx,
     hiOy,
-    Math.max(1, metrics.blur * 0.35),
+    Math.max(1, metrics.blur * (lum >= 0.82 ? 0.35 : 0.42)),
     highlightFill,
   );
   if (highlight) {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = metrics.highlightOpacity * (lightBand ? 1.15 : 1);
+    ctx.globalAlpha = metrics.highlightOpacity * shade.highlightOpacityScale;
     ctx.drawImage(highlight, 0, 0, width, height);
     ctx.restore();
   }
