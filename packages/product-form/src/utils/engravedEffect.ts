@@ -18,17 +18,72 @@ export interface DebossOptions {
   darkenFactor?: number;
 }
 
+const DEBOSS_SUPERSAMPLE = 2;
+
 /** Scale recessed detail from band height (600px reference). */
 export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
   const ref = Math.max(24, referenceSize);
   const band = ref / 600;
   return {
-    blur: Math.max(2, 6 * band),
-    shadowOffset: Math.max(1.5, 3.5 * band),
-    highlightOffset: Math.max(1, 2.5 * band),
-    shadowOpacity: 0.55,
-    highlightOpacity: 0.28,
+    blur: Math.max(2.5, 8 * band),
+    shadowOffset: Math.max(2, 5 * band),
+    highlightOffset: Math.max(1.5, 3.5 * band),
+    shadowOpacity: 0.7,
+    highlightOpacity: 0.4,
   };
+}
+
+function bandLuminance(fill: string): number {
+  const rgb = parseCssHexColour(fill);
+  if (!rgb) return 0.5;
+  return (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+}
+
+/**
+ * Supersample and lightly blur mask alphas so curved deboss edges anti-alias cleanly.
+ */
+export function prepareDebossMask(
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  supersample = DEBOSS_SUPERSAMPLE,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const ss = Math.max(1, Math.round(supersample));
+  const hiW = Math.max(1, width * ss);
+  const hiH = Math.max(1, height * ss);
+  const hi = document.createElement('canvas');
+  hi.width = hiW;
+  hi.height = hiH;
+  const hiCtx = hi.getContext('2d');
+  if (!hiCtx) return null;
+  hiCtx.imageSmoothingEnabled = true;
+  hiCtx.imageSmoothingQuality = 'high';
+  hiCtx.drawImage(mask, 0, 0, hiW, hiH);
+
+  if (ss > 1) {
+    const softened = document.createElement('canvas');
+    softened.width = hiW;
+    softened.height = hiH;
+    const softCtx = softened.getContext('2d');
+    if (softCtx) {
+      softCtx.filter = `blur(${0.75 * ss}px)`;
+      softCtx.drawImage(hi, 0, 0);
+      softCtx.filter = 'none';
+      hiCtx.clearRect(0, 0, hiW, hiH);
+      hiCtx.drawImage(softened, 0, 0);
+    }
+  }
+
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const outCtx = out.getContext('2d');
+  if (!outCtx) return null;
+  outCtx.imageSmoothingEnabled = true;
+  outCtx.imageSmoothingQuality = 'high';
+  outCtx.drawImage(hi, 0, 0, width, height);
+  return out;
 }
 
 function clampByte(value: number): number {
@@ -112,6 +167,34 @@ function innerOverlay(
   return overlay;
 }
 
+/** Opaque recess interior with soft anti-aliased edge alphas from the smoothed mask. */
+function applySoftMaskAlpha(
+  ctx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+): void {
+  const maskCanvas = mask as HTMLCanvasElement;
+  const maskCtx = maskCanvas.getContext?.('2d');
+  if (!maskCtx) return;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  const out = ctx.getImageData(0, 0, width, height);
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const edge = maskData[offset];
+    const alpha = maskData[offset + 3];
+    const shapeAlpha = Math.max(alpha, edge);
+    if (shapeAlpha < 10) {
+      out.data[offset + 3] = 0;
+      continue;
+    }
+    const cover = shapeAlpha >= 220 ? 255 : shapeAlpha;
+    const existing = out.data[offset + 3];
+    out.data[offset + 3] = Math.min(255, Math.round((existing / 255) * cover));
+    if (shapeAlpha >= 235) out.data[offset + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+}
+
 /**
  * Recess into the band surface: slightly darker than the band, with soft inner shade/highlight.
  */
@@ -123,46 +206,61 @@ export function applyDebossFromMask(
   deboss: DebossOptions,
   metrics: EngravedMetrics,
 ): void {
+  const smoothMask = prepareDebossMask(mask, width, height) || mask;
+  const lum = bandLuminance(deboss.bandColour);
+  const lightBand = lum > 0.82;
+  const shadeAmt = lightBand ? -0.38 : -0.32;
+  const liftAmt = lightBand ? 0.16 : 0.12;
+  const shadowStrength = metrics.shadowOpacity * (lightBand ? 1.2 : 1);
+  const highlightStrength = metrics.highlightOpacity * (lightBand ? 1.25 : 1);
+
   const recess = recessColour(deboss);
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = recess;
   ctx.fillRect(0, 0, width, height);
   ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.drawImage(smoothMask, 0, 0, width, height);
   ctx.globalCompositeOperation = 'source-over';
 
-  const shadowFill = shadeCssColour(deboss.bandColour, -0.28);
+  const shadowFill = shadeCssColour(deboss.bandColour, shadeAmt);
+  const shadowBlur = metrics.blur * (lightBand ? 1.15 : 1);
   const shadow = innerOverlay(
-    mask, width, height, metrics.shadowOffset, metrics.shadowOffset, metrics.blur, shadowFill,
+    smoothMask,
+    width,
+    height,
+    metrics.shadowOffset,
+    metrics.shadowOffset,
+    shadowBlur,
+    shadowFill,
   );
   if (shadow) {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = metrics.shadowOpacity;
+    ctx.globalAlpha = shadowStrength;
     ctx.drawImage(shadow, 0, 0, width, height);
     ctx.restore();
   }
 
-  const highlightFill = shadeCssColour(deboss.bandColour, 0.1);
+  const highlightFill = shadeCssColour(deboss.bandColour, liftAmt);
   const highlight = innerOverlay(
-    mask,
+    smoothMask,
     width,
     height,
     -metrics.highlightOffset,
     -metrics.highlightOffset,
-    Math.max(1, metrics.blur * 0.45),
+    Math.max(1.5, metrics.blur * 0.65),
     highlightFill,
   );
   if (highlight) {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = metrics.highlightOpacity;
+    ctx.globalAlpha = highlightStrength;
     ctx.drawImage(highlight, 0, 0, width, height);
     ctx.restore();
   }
 
   ctx.globalAlpha = 1;
-  punchOpaqueMask(ctx, mask, width, height);
+  applySoftMaskAlpha(ctx, smoothMask, width, height);
 }
 
 /** @deprecated use applyDebossFromMask */
@@ -217,23 +315,27 @@ export function textLayoutMetrics(
 
 export function renderTextMaskCanvas(
   obj: Pick<DraftCanvasObject, 'text' | 'fontSize' | 'fontFamily' | 'align' | 'width' | 'height'>,
+  supersample = DEBOSS_SUPERSAMPLE,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const width = Math.max(1, Math.round(obj.width));
   const height = Math.max(1, Math.round(obj.height));
+  const ss = Math.max(1, Math.round(supersample));
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = width * ss;
+  canvas.height = height * ss;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   const size = Math.max(12, obj.fontSize || 48);
   const { x, y, textAlign } = textLayoutMetrics({ ...obj, width, height });
+  ctx.scale(ss, ss);
   ctx.font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = textAlign;
   ctx.fillStyle = '#ffffff';
   ctx.fillText(obj.text || 'Text', x, y);
-  return canvas;
+  if (ss === 1) return canvas;
+  return prepareDebossMask(canvas, width, height, 1) || canvas;
 }
 
 export function renderEngravedTextCanvas(
