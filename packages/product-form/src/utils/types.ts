@@ -77,6 +77,7 @@ export interface DraftKnockoutOptions {
   insideColourHint?: string;
   insideBlend?: number;
   darkenFactor?: number;
+  lightenFactor?: number;
 }
 
 export interface DraftEditorPermissions {
