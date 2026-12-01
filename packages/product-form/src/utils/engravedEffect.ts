@@ -5,22 +5,29 @@ export interface EngravedMetrics {
   blur: number;
   shadowOffset: number;
   highlightOffset: number;
-  edgeSoftness: number;
   shadowOpacity: number;
   highlightOpacity: number;
 }
 
-/** Scale engraved detail from artwork or band size (600px reference height). */
+export interface DebossOptions {
+  bandColour: string;
+  /** Bound Inside colour blended into the recess on dual-layer bands. */
+  insideColourHint?: string;
+  insideBlend?: number;
+  /** Multiplier on band RGB, e.g. 0.82 for ~18% darker. */
+  darkenFactor?: number;
+}
+
+/** Scale recessed detail from band height (600px reference). */
 export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
   const ref = Math.max(24, referenceSize);
   const band = ref / 600;
   return {
-    blur: Math.max(3, 10 * band),
-    shadowOffset: Math.max(2.5, 5.5 * band),
-    highlightOffset: Math.max(2, 3.5 * band),
-    edgeSoftness: Math.max(1.5, 6 * band),
-    shadowOpacity: 0.58,
-    highlightOpacity: 0.45,
+    blur: Math.max(2, 6 * band),
+    shadowOffset: Math.max(1.5, 3.5 * band),
+    highlightOffset: Math.max(1, 2.5 * band),
+    shadowOpacity: 0.55,
+    highlightOpacity: 0.28,
   };
 }
 
@@ -39,14 +46,45 @@ export function parseCssHexColour(fill: string): { r: number; g: number; b: numb
   };
 }
 
+function rgbToHex(rgb: { r: number; g: number; b: number }): string {
+  return `#${[rgb.r, rgb.g, rgb.b].map((c) => clampByte(c).toString(16).padStart(2, '0')).join('')}`;
+}
+
 export function shadeCssColour(fill: string, amount: number): string {
   const rgb = parseCssHexColour(fill);
   if (!rgb) return fill || '#111111';
   const factor = 1 + amount;
-  const r = clampByte(rgb.r * factor);
-  const g = clampByte(rgb.g * factor);
-  const b = clampByte(rgb.b * factor);
-  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+  return rgbToHex({
+    r: rgb.r * factor,
+    g: rgb.g * factor,
+    b: rgb.b * factor,
+  });
+}
+
+export function blendCssColours(base: string, tint: string, amount: number): string {
+  const a = parseCssHexColour(base);
+  const b = parseCssHexColour(tint);
+  if (!a || !b) return base;
+  const t = Math.min(1, Math.max(0, amount));
+  return rgbToHex({
+    r: a.r * (1 - t) + b.r * t,
+    g: a.g * (1 - t) + b.g * t,
+    b: a.b * (1 - t) + b.b * t,
+  });
+}
+
+export function recessColour({
+  bandColour,
+  insideColourHint,
+  insideBlend = 0.16,
+  darkenFactor = 0.82,
+}: DebossOptions): string {
+  const dark = shadeCssColour(bandColour, darkenFactor - 1);
+  if (!insideColourHint) return dark;
+  const hint = insideColourHint.toLowerCase();
+  const band = bandColour.toLowerCase();
+  if (hint === band) return dark;
+  return blendCssColours(dark, insideColourHint, insideBlend);
 }
 
 function innerOverlay(
@@ -75,8 +113,59 @@ function innerOverlay(
 }
 
 /**
- * Paint a solid bound-colour fill with recessed inner shading using a white-on-alpha mask.
+ * Recess into the band surface: slightly darker than the band, with soft inner shade/highlight.
  */
+export function applyDebossFromMask(
+  ctx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  deboss: DebossOptions,
+  metrics: EngravedMetrics,
+): void {
+  const recess = recessColour(deboss);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = recess;
+  ctx.fillRect(0, 0, width, height);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const shadowFill = shadeCssColour(deboss.bandColour, -0.28);
+  const shadow = innerOverlay(
+    mask, width, height, metrics.shadowOffset, metrics.shadowOffset, metrics.blur, shadowFill,
+  );
+  if (shadow) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = metrics.shadowOpacity;
+    ctx.drawImage(shadow, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  const highlightFill = shadeCssColour(deboss.bandColour, 0.1);
+  const highlight = innerOverlay(
+    mask,
+    width,
+    height,
+    -metrics.highlightOffset,
+    -metrics.highlightOffset,
+    Math.max(1, metrics.blur * 0.45),
+    highlightFill,
+  );
+  if (highlight) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = metrics.highlightOpacity;
+    ctx.drawImage(highlight, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  ctx.globalAlpha = 1;
+  punchOpaqueMask(ctx, mask, width, height);
+}
+
+/** @deprecated use applyDebossFromMask */
 export function applyEngravedFillFromMask(
   ctx: CanvasRenderingContext2D,
   mask: CanvasImageSource,
@@ -85,50 +174,34 @@ export function applyEngravedFillFromMask(
   fill: string,
   metrics: EngravedMetrics,
 ): void {
-  const base = shadeCssColour(fill, -0.14);
-  ctx.fillStyle = base;
-  ctx.fillRect(0, 0, width, height);
-  if (metrics.edgeSoftness > 0) {
-    ctx.save();
-    ctx.filter = `blur(${metrics.edgeSoftness}px)`;
-    ctx.globalCompositeOperation = 'destination-in';
-    ctx.drawImage(mask, 0, 0, width, height);
-    ctx.restore();
-    ctx.globalCompositeOperation = 'source-over';
-  }
-  ctx.fillStyle = fill;
-  ctx.fillRect(0, 0, width, height);
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, 0, 0, width, height);
-  ctx.globalCompositeOperation = 'source-over';
+  applyDebossFromMask(ctx, mask, width, height, {
+    bandColour: fill,
+    insideColourHint: undefined,
+  }, metrics);
+}
 
-  const shadow = innerOverlay(
-    mask,
-    width,
-    height,
-    metrics.shadowOffset,
-    metrics.shadowOffset,
-    metrics.blur,
-    `rgba(0, 0, 0, ${metrics.shadowOpacity})`,
-  );
-  if (shadow) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.drawImage(shadow, 0, 0, width, height);
+export function punchOpaqueMask(
+  ctx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+): void {
+  const maskCanvas = mask as HTMLCanvasElement;
+  const maskCtx = maskCanvas.getContext?.('2d');
+  if (!maskCtx) return;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  const out = ctx.getImageData(0, 0, width, height);
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const edge = maskData[offset];
+    const alpha = maskData[offset + 3];
+    const shapeAlpha = Math.max(alpha, edge);
+    if (shapeAlpha < 16) {
+      out.data[offset + 3] = 0;
+      continue;
+    }
+    out.data[offset + 3] = 255;
   }
-  const highlight = innerOverlay(
-    mask,
-    width,
-    height,
-    -metrics.highlightOffset,
-    -metrics.highlightOffset,
-    Math.max(1, metrics.blur * 0.65),
-    `rgba(255, 255, 255, ${metrics.highlightOpacity})`,
-  );
-  if (highlight) {
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.drawImage(highlight, 0, 0, width, height);
-  }
-  ctx.globalCompositeOperation = 'source-over';
+  ctx.putImageData(out, 0, 0);
 }
 
 export function textLayoutMetrics(
@@ -169,6 +242,7 @@ export function renderEngravedTextCanvas(
     'text' | 'fontSize' | 'fontFamily' | 'align' | 'fill' | 'width' | 'height' | 'engravedDepth'
   >,
   referenceSize?: number,
+  deboss?: DebossOptions,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const width = Math.max(1, Math.round(obj.width));
@@ -193,14 +267,19 @@ export function renderEngravedTextCanvas(
   }
 
   const mask = renderTextMaskCanvas({ ...obj, width, height });
-  if (!mask) return canvas;
+  if (!mask || !deboss?.bandColour) return canvas;
   const ref = referenceSize ?? Math.max(height, size * 4, 600);
-  applyEngravedFillFromMask(
+  applyDebossFromMask(
     ctx,
     mask,
     width,
     height,
-    fill,
+    {
+      bandColour: deboss.bandColour,
+      insideColourHint: deboss.insideColourHint ?? fill,
+      insideBlend: deboss.insideBlend,
+      darkenFactor: deboss.darkenFactor,
+    },
     engravedMetricsForSize(ref),
   );
   return canvas;

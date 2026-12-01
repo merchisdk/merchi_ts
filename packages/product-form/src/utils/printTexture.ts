@@ -2,15 +2,17 @@ import { cssFontFamily } from './draftFonts';
 import {
   bboxToPixels,
   bodyColourBounds,
+  debossOptionsForObject,
   isFullArtboardFill,
+  knockoutOptionsForRender,
   paintBodyFillTexture,
   regionsForRole,
+  usesImageKnockout,
   variationCanvasContent,
 } from './draftTemplates';
 import { renderEngravedTextCanvas } from './engravedEffect';
 import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
-import { usesImageKnockout } from './draftTemplates';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
 
 export interface PrintFrame {
@@ -145,7 +147,7 @@ export function   drawPrintTexture(
   ctx.translate(-area.x, -area.y);
   const referenceHeight = Number(state?.height) || area.height;
   for (const obj of printObjects(state)) {
-    drawObject(ctx, obj, images, options?.template, referenceHeight, hooks);
+    drawObject(ctx, obj, images, state, options?.template, referenceHeight, hooks);
   }
   ctx.restore();
 }
@@ -154,6 +156,7 @@ function drawObject(
   ctx: PrintDrawContext,
   obj: DraftCanvasObject,
   images: Map<string, unknown>,
+  state: DraftCanvasState | null | undefined,
   template?: any,
   referenceHeight = DEFAULT_ARTBOARD.height,
   hooks?: PrintTextureHooks,
@@ -171,6 +174,7 @@ function drawObject(
       const raster = rasterText(
         { ...obj, engravedDepth: true },
         referenceHeight,
+        state ? debossOptionsForObject(state, obj) : undefined,
       );
       if (raster) {
         ctx.drawImage(raster, 0, 0, obj.width || 0, obj.height || 0);
@@ -212,7 +216,7 @@ function drawObject(
         obj.width || 0,
         obj.height || 0,
         obj.fill || '#111111',
-        knockoutOptionsFromObject(obj, template),
+        state ? knockoutOptionsForRender(state, obj, template) : knockoutOptionsFromObject(obj, template),
         referenceHeight,
       );
       if (knockout) {

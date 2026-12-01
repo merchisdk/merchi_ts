@@ -46,18 +46,19 @@ function loadReviewBundle() {
   return require(bundlePath);
 }
 
-function makeLogoDataUrl() {
-  const canvas = createCanvas(240, 160);
+function makeTwoRingLogoDataUrl() {
+  const canvas = createCanvas(220, 220);
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 240, 160);
-  ctx.fillStyle = '#111822';
+  ctx.fillRect(0, 0, 220, 220);
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 14;
   ctx.beginPath();
-  ctx.arc(72, 78, 38, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillRect(132, 46, 78, 58);
-  ctx.font = 'bold 32px Arial';
-  ctx.fillText('ACME', 122, 132);
+  ctx.arc(110, 110, 72, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(110, 110, 42, 0, Math.PI * 2);
+  ctx.stroke();
   return `data:image/png;base64,${canvas.toBuffer('image/png').toString('base64')}`;
 }
 
@@ -75,60 +76,94 @@ function cropZoom(source, sx, sy, sw, sh, scale) {
   return out;
 }
 
-test('production pipeline engraved review renders (1.19.93 flat / depth, 1.19.94 depth)', async () => {
+test('debossed UNITY review renders (white + red band)', async () => {
   const {
     renderReviewDraftPng,
     renderReviewPrintTexture,
     OUTSIDE_RED,
+    OUTSIDE_WHITE,
     INSIDE_BLUE,
   } = loadReviewBundle();
-  const logoDataUrl = makeLogoDataUrl();
+  const logoDataUrl = makeTwoRingLogoDataUrl();
   const logoImage = loadLogoImage(logoDataUrl);
   const images = new Map([[logoDataUrl, logoImage]]);
 
   const outDir = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
   fs.mkdirSync(outDir, { recursive: true });
 
-  const variants = [
-    ['engraved-review-193-flat-print.png', '193-flat', 'print'],
-    ['engraved-review-193-depth-print.png', '193-depth', 'print'],
-    ['engraved-review-194-depth-print.png', '194-depth', 'print'],
-    ['engraved-review-193-flat-draft.png', '193-flat', 'draft'],
-    ['engraved-review-193-depth-draft.png', '193-depth', 'draft'],
-    ['engraved-review-194-depth-draft.png', '194-depth', 'draft'],
+  const bands = [
+    {
+      band: 'white',
+      prefix: 'engraved-deboss-white-band',
+      sampleBand: { x: 40, y: 160, minRgb: 235 },
+      sampleText: { x: 650, y: 158, minAvg: 180, maxAvg: 248, maxChannelSpread: 45 },
+    },
+    {
+      band: 'red',
+      prefix: 'engraved-deboss-red-band',
+      sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
+      sampleText: { x: 650, y: 158, minR: 120, bBelowR: 35 },
+    },
   ];
 
-  let texture194 = null;
-  for (const [filename, variant, pipeline] of variants) {
-    if (pipeline === 'draft') {
-      const png = await renderReviewDraftPng(logoDataUrl, variant);
-      fs.writeFileSync(path.join(outDir, filename), png);
-      continue;
-    }
+  for (const { band, prefix, sampleBand, sampleText } of bands) {
+    const draftPng = await renderReviewDraftPng(band, logoDataUrl);
+    fs.writeFileSync(path.join(outDir, `${prefix}.png`), draftPng);
+
     const frame = createCanvas(1800, 320);
-    renderReviewPrintTexture(logoDataUrl, variant, frame, images);
-    const buffer = frame.toBuffer('image/png');
-    fs.writeFileSync(path.join(outDir, filename), buffer);
-    if (variant === '194-depth') texture194 = frame;
+    renderReviewPrintTexture(band, logoDataUrl, frame, images);
+    fs.writeFileSync(path.join(outDir, `${prefix}-print.png`), frame.toBuffer('image/png'));
+    fs.writeFileSync(
+      path.join(outDir, `${prefix}-3d-texture.png`),
+      frame.toBuffer('image/png'),
+    );
+
     const ctx = frame.getContext('2d');
-    const band = ctx.getImageData(80, 160, 1, 1).data;
-    assert.ok(band[0] > 160 && band[1] < 80, `${filename}: band surface should stay red`);
-    if (variant !== '193-depth') {
-      const text = ctx.getImageData(520, 158, 1, 1).data;
-      assert.ok(text[2] > 80 && text[2] >= text[0], `${filename}: engraved text should read inside blue on the band`);
+    const bandPx = ctx.getImageData(sampleBand.x, sampleBand.y, 1, 1).data;
+    if (sampleBand.minRgb != null) {
+      assert.ok(
+        bandPx[0] >= sampleBand.minRgb && bandPx[1] >= sampleBand.minRgb && bandPx[2] >= sampleBand.minRgb,
+        `${prefix}: band surface colour`,
+      );
+    } else {
+      assert.ok(
+        bandPx[0] >= sampleBand.minR && bandPx[1] <= sampleBand.maxG,
+        `${prefix}: band surface colour`,
+      );
     }
+    const textPx = ctx.getImageData(sampleText.x, sampleText.y, 1, 1).data;
+    const textAvg = (textPx[0] + textPx[1] + textPx[2]) / 3;
+    const spread = Math.max(textPx[0], textPx[1], textPx[2]) - Math.min(textPx[0], textPx[1], textPx[2]);
+    if (sampleText.maxChannelSpread != null) {
+      assert.ok(
+        textAvg >= sampleText.minAvg
+        && textAvg <= sampleText.maxAvg
+        && spread <= sampleText.maxChannelSpread,
+        `${prefix}: deboss should be neutral darker white, not inside fill blue`,
+      );
+    } else {
+      assert.ok(
+        textPx[0] >= sampleText.minR
+        && textPx[0] >= textPx[2] + sampleText.bBelowR,
+        `${prefix}: deboss should stay on the red band hue, not inside fill blue`,
+      );
+    }
+
+    const crop = cropZoom(frame, 80, 50, 780, 200, 3);
+    fs.writeFileSync(
+      path.join(outDir, `${prefix}-closeup-3x.png`),
+      crop.toBuffer('image/png'),
+    );
   }
 
-  assert.ok(texture194, 'expected 1.19.94 texture frame');
-  const crop = cropZoom(texture194, 520, 70, 620, 150, 3);
-  fs.writeFileSync(path.join(outDir, 'engraved-review-194-depth-closeup-3x.png'), crop.toBuffer('image/png'));
-
   fs.writeFileSync(
-    path.join(outDir, 'engraved-review-spec.txt'),
+    path.join(outDir, 'engraved-deboss-spec.txt'),
     [
-      `outside=${OUTSIDE_RED}`,
+      `white=${OUTSIDE_WHITE}`,
+      `red=${OUTSIDE_RED}`,
       `inside=${INSIDE_BLUE}`,
-      'text=This is a message',
+      'text=UNITY',
+      'logo=two-ring (left of text)',
       'pipeline=seedOrSyncCanvas + exportDraftPngs + drawPrintTexture',
     ].join('\n'),
   );

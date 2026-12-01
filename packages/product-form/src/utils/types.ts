@@ -59,6 +59,11 @@ export interface DraftKnockoutOptions {
   whiteThreshold?: number;
   /** Subtle inner shading on knockout edges for engraved text and logos. Default false. */
   engravedDepth?: boolean;
+  /** Visible band colour under the artwork when engravedDepth is on. */
+  bandColour?: string;
+  insideColourHint?: string;
+  insideBlend?: number;
+  darkenFactor?: number;
 }
 
 export interface DraftEditorPermissions {

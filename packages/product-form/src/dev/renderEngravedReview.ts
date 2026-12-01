@@ -1,6 +1,6 @@
 import { exportDraftPngs } from '../utils/draftExport';
 import { seedOrSyncCanvas } from '../utils/draftTemplates';
-import { renderKnockoutCanvasLegacy193 } from '../utils/imageKnockoutLegacy193';
+import type { DraftCanvasState } from '../utils/types';
 import { renderKnockoutCanvas } from '../utils/imageKnockout';
 import { bodyColourFromDesign, drawPrintTexture, printAreaFrame } from '../utils/printTexture';
 import { FieldType } from '../utils/types';
@@ -13,9 +13,10 @@ export const REVIEW_FIELD_IDS = {
 } as const;
 
 export const OUTSIDE_RED = '#cc0000';
+export const OUTSIDE_WHITE = '#ffffff';
 export const INSIDE_BLUE = '#0066dd';
 
-export type ReviewVariant = '193-flat' | '193-depth' | '194-depth';
+export type ReviewBand = 'red' | 'white';
 
 export function reviewTemplate(depthEnabled: boolean) {
   const depth = depthEnabled ? { engravedDepth: true } : { engravedDepth: false };
@@ -25,13 +26,14 @@ export function reviewTemplate(depthEnabled: boolean) {
     editedByVariationFields: [
       { id: REVIEW_FIELD_IDS.outside },
       { id: REVIEW_FIELD_IDS.inside },
-      { id: REVIEW_FIELD_IDS.text },
       { id: REVIEW_FIELD_IDS.logo },
+      { id: REVIEW_FIELD_IDS.text },
     ],
     customisationMap: {
       regions: [
         { role: 'body_colour_fill', bbox: [0, 0, 1, 1] },
-        { role: 'print_area', bbox: [0.06, 0.14, 0.88, 0.72] },
+        { role: 'print_area', bbox: [0.06, 0.16, 0.26, 0.68] },
+        { role: 'print_area', bbox: [0.34, 0.16, 0.6, 0.68] },
       ],
       fieldBindings: [
         { fieldId: REVIEW_FIELD_IDS.text, role: 'auto', regionRole: 'print_area' },
@@ -55,11 +57,13 @@ export function reviewTemplate(depthEnabled: boolean) {
   };
 }
 
-export function reviewVariations(logoDataUrl: string) {
+export function reviewVariations(band: ReviewBand, logoDataUrl: string) {
+  const outside = band === 'white' ? OUTSIDE_WHITE : OUTSIDE_RED;
+  const inside = band === 'white' ? OUTSIDE_WHITE : INSIDE_BLUE;
   return [
     {
       value: '1',
-      selectableOptions: [{ optionId: 1, colour: OUTSIDE_RED, value: 'Red' }],
+      selectableOptions: [{ optionId: 1, colour: outside, value: band === 'white' ? 'White' : 'Red' }],
       variationField: {
         id: REVIEW_FIELD_IDS.outside,
         fieldType: FieldType.COLOUR_SELECT,
@@ -68,7 +72,7 @@ export function reviewVariations(logoDataUrl: string) {
     },
     {
       value: '2',
-      selectableOptions: [{ optionId: 2, colour: INSIDE_BLUE, value: 'Blue' }],
+      selectableOptions: [{ optionId: 2, colour: inside, value: band === 'white' ? 'White' : 'Blue' }],
       variationField: {
         id: REVIEW_FIELD_IDS.inside,
         fieldType: FieldType.COLOUR_SELECT,
@@ -76,7 +80,7 @@ export function reviewVariations(logoDataUrl: string) {
       },
     },
     {
-      value: 'This is a message',
+      value: 'UNITY',
       variationField: {
         id: REVIEW_FIELD_IDS.text,
         fieldType: FieldType.TEXT_INPUT,
@@ -94,41 +98,54 @@ export function reviewVariations(logoDataUrl: string) {
   ];
 }
 
-export function seedReviewCanvas(logoDataUrl: string, depthEnabled: boolean) {
-  const template = reviewTemplate(depthEnabled);
-  return seedOrSyncCanvas(null, template, reviewVariations(logoDataUrl));
+export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
+  const objects = (state.objects || []).map((obj) => {
+    if (Number(obj.merchiFieldId) === REVIEW_FIELD_IDS.logo) {
+      return {
+        ...obj,
+        x: 96,
+        y: 44,
+        width: 260,
+        height: 232,
+        lockAspectRatio: true,
+      };
+    }
+    if (Number(obj.merchiFieldId) === REVIEW_FIELD_IDS.text) {
+      return {
+        ...obj,
+        x: 420,
+        y: 88,
+        width: 1280,
+        height: 144,
+        align: 'left',
+        fontSize: 76,
+        text: 'UNITY',
+      };
+    }
+    return obj;
+  });
+  return { ...state, objects };
 }
 
-export function hooksForVariant(variant: ReviewVariant) {
-  if (variant === '193-flat') {
-    return {};
-  }
-  if (variant === '193-depth') {
-    return {
-      renderKnockoutCanvas: renderKnockoutCanvasLegacy193,
-      legacy193TextEngrave: true,
-    };
-  }
-  return {
-    renderKnockoutCanvas,
-    legacy193TextEngrave: false,
-  };
+export function seedReviewCanvas(band: ReviewBand, logoDataUrl: string, depthEnabled = true) {
+  const template = reviewTemplate(depthEnabled);
+  const state = seedOrSyncCanvas(null, template, reviewVariations(band, logoDataUrl));
+  return layoutReviewCanvas(state);
 }
 
 export async function renderReviewDraftPng(
+  band: ReviewBand,
   logoDataUrl: string,
-  variant: ReviewVariant,
 ): Promise<Buffer> {
-  const depth = variant !== '193-flat';
-  const state = seedReviewCanvas(logoDataUrl, depth);
-  const { canvasPreview } = await exportDraftPngs(state, [], [], hooksForVariant(variant));
+  const state = seedReviewCanvas(band, logoDataUrl, true);
+  const { canvasPreview } = await exportDraftPngs(state, [], [], { renderKnockoutCanvas });
   const base64 = canvasPreview.replace(/^data:image\/png;base64,/, '');
   return Buffer.from(base64, 'base64');
 }
 
 export function renderReviewPrintTexture(
+  band: ReviewBand,
   logoDataUrl: string,
-  variant: ReviewVariant,
   canvas: {
     getContext(contextId: '2d'): CanvasRenderingContext2D | null;
     width: number;
@@ -137,13 +154,12 @@ export function renderReviewPrintTexture(
   },
   images: Map<string, unknown>,
 ): void {
-  const depth = variant !== '193-flat';
-  const template = reviewTemplate(depth);
-  const state = seedReviewCanvas(logoDataUrl, depth);
+  const template = reviewTemplate(true);
+  const state = seedReviewCanvas(band, logoDataUrl, true);
   const area = printAreaFrame(template, 0);
   const destHeight = canvas.height;
   const destWidth = canvas.width;
-  const background = bodyColourFromDesign(state) || OUTSIDE_RED;
+  const background = bodyColourFromDesign(state) || (band === 'white' ? OUTSIDE_WHITE : OUTSIDE_RED);
   drawPrintTexture(
     canvas.getContext('2d') as any,
     state,
@@ -152,6 +168,6 @@ export function renderReviewPrintTexture(
     destWidth,
     destHeight,
     background,
-    { template, hooks: hooksForVariant(variant) },
+    { template, hooks: { renderKnockoutCanvas } },
   );
 }
