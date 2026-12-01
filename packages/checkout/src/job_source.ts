@@ -1,6 +1,17 @@
 export const JOB_SOURCE_STORAGE_KEY = 'merchi_job_source';
 
-const CLICK_ID_PARAMS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid'] as const;
+const CLICK_ID_PARAMS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'oppref'] as const;
+
+function readQueryParam(name: string): string | null {
+  if (typeof window === 'undefined') return null;
+  const match = (window.location.search || '').match(new RegExp(`[?&]${name}=([^&#]*)`));
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1].replace(/\+/g, '%2B'));
+  } catch {
+    return match[1];
+  }
+}
 
 export interface JobSourceFields {
   utmSource?: string;
@@ -75,7 +86,7 @@ function sourceFromLocation(): JobSourceFields {
     sourceReferrer: trimTo(document.referrer, 512),
   };
   for (const key of CLICK_ID_PARAMS) {
-    const value = trimTo(params.get(key), 256);
+    const value = trimTo(readQueryParam(key), 256);
     if (value) {
       source.sourceClickId = value;
       break;

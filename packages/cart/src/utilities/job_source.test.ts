@@ -66,6 +66,16 @@ describe('job source capture', () => {
     expect(window.localStorage.getItem(JOB_SOURCE_STORAGE_KEY)).toContain('NEWCLICK');
   });
 
+  it('stores an OpenAI click id without turning + into a space', () => {
+    (window as any).location = {
+      search: '?oppref=gAAAAA%2Babc',
+      pathname: '/product/custom-socks',
+    };
+    const source = captureAndReadJobSource();
+    expect(source.sourceClickId).toBe('gAAAAA+abc');
+    expect(source.sourceLanding).toBe('/product/custom-socks?oppref=gAAAAA%2Babc');
+  });
+
   it('knows when an existing cart still needs source fields', () => {
     expect(
       cartNeedsSourceUpdate({}, { utmSource: 'google', sourceClickId: 'x' })
