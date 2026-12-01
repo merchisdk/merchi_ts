@@ -6,6 +6,7 @@ import {
   unclipTextBox,
   usesImageKnockout,
 } from './draftTemplates';
+import { renderEngravedTextCanvas } from './engravedEffect';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
 import { DraftCanvasObject, DraftCanvasState } from './types';
 
@@ -106,7 +107,6 @@ export async function loadHtmlImageFromSources(
 }
 
 export function draftTextStyle(obj: DraftCanvasObject) {
-  const engraved = Boolean(obj.engravedDepth);
   return {
     text: obj.text || 'Text',
     fontSize: obj.fontSize || 48,
@@ -116,10 +116,6 @@ export function draftTextStyle(obj: DraftCanvasObject) {
     verticalAlign: 'middle',
     lineHeight: 1,
     wrap: 'none',
-    shadowColor: engraved ? 'rgba(0, 0, 0, 0.28)' : undefined,
-    shadowBlur: engraved ? 1.5 : undefined,
-    shadowOffsetX: engraved ? 1 : undefined,
-    shadowOffsetY: engraved ? 1 : undefined,
   };
 }
 
@@ -183,7 +179,16 @@ export async function exportDraftPngs(
           ? new Konva.Image({ ...geometry, image: pattern, globalCompositeOperation })
           : new Konva.Rect({ ...geometry, fill: obj.fill || '#cccccc', globalCompositeOperation }));
       } else if (obj.type === 'text') {
-        artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
+        if (obj.engravedDepth) {
+          const raster = renderEngravedTextCanvas(shown, height);
+          if (raster) {
+            artwork.add(new Konva.Image({ ...geometry, image: raster }));
+          } else {
+            artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
+          }
+        } else {
+          artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
+        }
       } else if (image) {
         let drawn: HTMLImageElement | HTMLCanvasElement | null = image;
         if (usesImageKnockout(obj)) {
@@ -193,6 +198,7 @@ export async function exportDraftPngs(
             height,
             obj.fill || '#111111',
             knockoutOptionsFromObject(obj),
+            height,
           ) || image;
         }
         artwork.add(new Konva.Image({ ...geometry, image: drawn }));
