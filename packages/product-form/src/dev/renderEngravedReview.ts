@@ -14,9 +14,10 @@ export const REVIEW_FIELD_IDS = {
 
 export const OUTSIDE_RED = '#cc0000';
 export const OUTSIDE_WHITE = '#ffffff';
+export const OUTSIDE_BLUE = '#0066dd';
 export const INSIDE_BLUE = '#0066dd';
 
-export type ReviewBand = 'red' | 'white';
+export type ReviewBand = 'red' | 'white' | 'blue';
 export type ReviewRelief = 'flat' | 'deboss' | 'emboss';
 
 export function reviewTemplate(
@@ -70,8 +71,12 @@ export function reviewTemplate(
 }
 
 export function reviewVariations(band: ReviewBand, logoDataUrl: string) {
-  const outside = band === 'white' ? OUTSIDE_WHITE : OUTSIDE_RED;
-  const inside = band === 'white' ? OUTSIDE_WHITE : INSIDE_BLUE;
+  const outside = band === 'white'
+    ? OUTSIDE_WHITE
+    : band === 'blue'
+      ? OUTSIDE_BLUE
+      : OUTSIDE_RED;
+  const inside = band === 'white' ? OUTSIDE_WHITE : band === 'blue' ? OUTSIDE_BLUE : INSIDE_BLUE;
   return [
     {
       value: '1',
@@ -120,7 +125,7 @@ export function reviewPrintFrame(template: { width?: number; height?: number }):
   };
 }
 
-export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
+export function layoutReviewCanvas(state: DraftCanvasState, band?: ReviewBand): DraftCanvasState {
   const objects = (state.objects || []).map((obj) => {
     if (Number(obj.merchiFieldId) === REVIEW_FIELD_IDS.logo) {
       return {
@@ -141,7 +146,7 @@ export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
         height: 144,
         align: 'left',
         fontSize: 76,
-        text: 'UNITY',
+        text: band === 'blue' ? 'JAMES WAS HERE' : 'UNITY',
       };
     }
     return obj;
@@ -157,7 +162,7 @@ export function seedReviewCanvas(
 ) {
   const template = reviewTemplate(relief, colourMode);
   const state = seedOrSyncCanvas(null, template, reviewVariations(band, logoDataUrl));
-  return layoutReviewCanvas(state);
+  return layoutReviewCanvas(state, band);
 }
 
 export async function renderReviewDraftPng(

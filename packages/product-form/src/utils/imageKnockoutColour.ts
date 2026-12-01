@@ -1,11 +1,4 @@
 import type { DraftKnockoutOptions, KnockoutReliefMode } from './types';
-import {
-  applyDebossFromMask,
-  applyEmbossFromMask,
-  embossSurfaceOptions,
-  engravedMetricsForSize,
-  type DebossOptions,
-} from './engravedEffect';
 
 export const DEFAULT_KNOCKOUT_WHITE_THRESHOLD = 248;
 
@@ -18,9 +11,6 @@ export interface KnockoutMaskSource {
 const PALETTE_TOLERANCE = 16;
 const MIN_AREA_SHARE = 0.015;
 const GROUND_ENCLOSURE = 0.6;
-const DEBOSS_BASE_DARKEN = 0.82;
-const DEBOSS_GROOVE_DARKEN = 0.82 * 0.78;
-const OUTLINE_GROOVE_DARKEN = 0.82 * 0.7;
 const LOGO_REFERENCE_PX = 270;
 
 export interface ColourKnockoutMaskOptions {
@@ -339,24 +329,6 @@ function toBytes(floats: Float32Array): Uint8ClampedArray {
   return out;
 }
 
-function maskCanvasFrom(alphas: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const img = ctx.createImageData(w, h);
-  for (let p = 0, o = 0; p < alphas.length; p += 1, o += 4) {
-    img.data[o] = 255;
-    img.data[o + 1] = 255;
-    img.data[o + 2] = 255;
-    img.data[o + 3] = alphas[p];
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvas;
-}
-
 /** Groove seeds: island labels only, where a covered neighbour differs (not art silhouette). */
 function islandEdgeMask(
   label: Int16Array,
@@ -500,33 +472,6 @@ function analyseColourKnockout(
   };
 }
 
-function debossOpts(
-  bandOpts: DebossOptions,
-  darkenFactor: number,
-): DebossOptions {
-  return { ...bandOpts, darkenFactor };
-}
-
-function applyReliefPass(
-  ctx: CanvasRenderingContext2D,
-  alphas: Uint8ClampedArray,
-  w: number,
-  h: number,
-  bandOpts: DebossOptions,
-  metrics: ReturnType<typeof engravedMetricsForSize>,
-  relief: KnockoutReliefMode,
-  darkenFactor: number,
-): void {
-  const mask = maskCanvasFrom(alphas, w, h);
-  if (!mask) return;
-  const opts = debossOpts(bandOpts, darkenFactor);
-  if (relief === 'emboss') {
-    applyEmbossFromMask(ctx, mask, w, h, embossSurfaceOptions(opts), metrics);
-  } else {
-    applyDebossFromMask(ctx, mask, w, h, opts, metrics);
-  }
-}
-
 export function buildColourAwareKnockoutMaskAlphas(
   source: KnockoutMaskSource,
   options?: ColourKnockoutMaskOptions,
@@ -560,64 +505,6 @@ export function buildColourAwareKnockoutMaskAlphas(
     if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * 200));
   }
   return composite;
-}
-
-export function renderColourAwareKnockoutCanvas(
-  source: KnockoutMaskSource,
-  width: number,
-  height: number,
-  fill: string,
-  options: DraftKnockoutOptions | undefined,
-  referenceSize?: number,
-): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const analysis = analyseColourKnockout(source, {
-    whiteThreshold: options?.whiteThreshold,
-    relief: options?.relief,
-    colourMode: options?.colourMode,
-  });
-  if (!analysis) return null;
-
-  const relief = options?.relief === 'emboss' ? 'emboss' : 'deboss';
-  const {
-    w, h, ground, mem, label, covF, cover, mode,
-  } = analysis;
-  const metrics = engravedMetricsForSize(referenceSize ?? Math.max(width, height));
-  const bandOpts: DebossOptions = {
-    bandColour: options?.bandColour || fill || '#111111',
-    insideColourHint: options?.insideColourHint ?? fill,
-    insideBlend: options?.insideBlend,
-    darkenFactor: DEBOSS_BASE_DARKEN,
-  };
-
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
-  const octx = out.getContext('2d');
-  if (!octx) return null;
-
-  const pass = (alphas: Uint8ClampedArray, darkenFactor: number) => {
-    const layer = document.createElement('canvas');
-    layer.width = w;
-    layer.height = h;
-    const lctx = layer.getContext('2d');
-    if (!lctx) return;
-    applyReliefPass(lctx, alphas, w, h, bandOpts, metrics, relief, darkenFactor);
-    octx.drawImage(layer, 0, 0);
-  };
-
-  if (mode === 'ground-islands-outline' && ground >= 0) {
-    const groundA = new Float32Array(w * h);
-    for (let p = 0; p < w * h; p += 1) groundA[p] = mem[ground][p] * covF[p];
-    pass(toBytes(groundA), DEBOSS_BASE_DARKEN);
-
-    pass(toBytes(buildIslandGrooveAlphas(analysis)), DEBOSS_GROOVE_DARKEN);
-    return out;
-  }
-
-  pass(cover, DEBOSS_BASE_DARKEN);
-  pass(toBytes(buildIslandGrooveAlphas(analysis)), OUTLINE_GROOVE_DARKEN);
-  return out;
 }
 
 export function resolveKnockoutColourMode(
