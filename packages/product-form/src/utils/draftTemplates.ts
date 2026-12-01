@@ -1173,8 +1173,12 @@ export function mergeKnockoutOptions(
   if (binding.knockout.relief === 'deboss' || binding.knockout.relief === 'emboss') {
     merged.relief = binding.knockout.relief;
   }
+  if (binding.knockout.colourMode === 'auto' || binding.knockout.colourMode === 'flat') {
+    merged.colourMode = binding.knockout.colourMode;
+  }
   if (knockoutHasRelief(merged)) {
     merged.engravedDepth = true;
+    if (!merged.colourMode) merged.colourMode = 'auto';
   }
   return merged;
 }

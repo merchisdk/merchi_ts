@@ -11,6 +11,22 @@ import {
   engravedMetricsForSize,
   renderEngravedTextCanvas,
 } from './engravedEffect';
+import {
+  buildKnockoutMaskAlphas,
+  buildKnockoutMaskAlphasLegacy,
+  DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+  imageUsesAlphaChannel,
+  resolveKnockoutColourMode,
+  type KnockoutMaskSource,
+} from './imageKnockoutColour';
+export {
+  buildKnockoutMaskAlphas,
+  buildKnockoutMaskAlphasLegacy,
+  DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+  imageUsesAlphaChannel,
+  resolveKnockoutColourMode,
+};
+export type { KnockoutMaskSource };
 export { renderEngravedTextCanvas };
 
 /**
@@ -35,76 +51,19 @@ export function knockoutHasRelief(
   return resolveKnockoutRelief(knockout) !== 'flat';
 }
 
-export const DEFAULT_KNOCKOUT_WHITE_THRESHOLD = 248;
-
-export interface KnockoutMaskSource {
-  width: number;
-  height: number;
-  data: Uint8ClampedArray;
-}
-
-/** Detect whether the image data uses a meaningful alpha channel. */
-export function imageUsesAlphaChannel(source: KnockoutMaskSource): boolean {
-  const { data } = source;
-  let opaque = 0;
-  let transparent = 0;
-  for (let index = 3; index < data.length; index += 4) {
-    if (data[index] <= 10) transparent += 1;
-    else if (data[index] >= 250) opaque += 1;
-  }
-  if (transparent === 0) return false;
-  return transparent > 0 && opaque > 0;
-}
-
-/**
- * Build per-pixel mask alphas (0-255) from uploaded artwork.
- * Opaque regions become the engraved fill. Near-white pixels can be treated as transparent.
- */
-export function buildKnockoutMaskAlphas(
-  source: KnockoutMaskSource,
-  whiteThreshold = DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
-): Uint8ClampedArray {
-  const { data, width, height } = source;
-  const mask = new Uint8ClampedArray(width * height);
-  const usesAlpha = imageUsesAlphaChannel(source);
-  const threshold = Math.min(255, Math.max(0, Math.round(whiteThreshold)));
-  for (let offset = 0, pixel = 0; offset < data.length; offset += 4, pixel += 1) {
-    const red = data[offset];
-    const green = data[offset + 1];
-    const blue = data[offset + 2];
-    const alpha = data[offset + 3];
-    if (usesAlpha) {
-      if (alpha <= 10) {
-        mask[pixel] = 0;
-        continue;
-      }
-      const minChannel = Math.min(red, green, blue);
-      if (minChannel >= threshold) {
-        mask[pixel] = 0;
-        continue;
-      }
-      mask[pixel] = Math.min(255, Math.round((alpha / 255) * 255));
-      continue;
-    }
-    const minChannel = Math.min(red, green, blue);
-    if (minChannel >= threshold) {
-      mask[pixel] = 0;
-      continue;
-    }
-    const luminance = (0.299 * red) + (0.587 * green) + (0.114 * blue);
-    const cut = 255 - luminance;
-    mask[pixel] = Math.min(255, Math.round(cut));
-  }
-  return mask;
-}
-
 export function renderKnockoutMaskCanvas(
   source: KnockoutMaskSource,
   options?: DraftKnockoutOptions,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const threshold = options?.whiteThreshold ?? DEFAULT_KNOCKOUT_WHITE_THRESHOLD;
-  const maskAlphas = buildKnockoutMaskAlphas(source, threshold);
+  const relief = resolveKnockoutRelief(options);
+  const colourMode = resolveKnockoutColourMode(options, relief);
+  const maskAlphas = buildKnockoutMaskAlphas(source, threshold, {
+    relief,
+    colourMode,
+    whiteThreshold: threshold,
+  });
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, source.width);
   canvas.height = Math.max(1, source.height);
@@ -223,7 +182,12 @@ export function knockoutBindingForFields(
 export function knockoutOptionsFromObject(
   obj: Pick<
     DraftCanvasObject,
-    'knockoutWhiteThreshold' | 'engravedDepth' | 'knockoutRelief' | 'merchiFieldId' | 'colourFieldId'
+    | 'knockoutWhiteThreshold'
+    | 'engravedDepth'
+    | 'knockoutRelief'
+    | 'knockoutColourMode'
+    | 'merchiFieldId'
+    | 'colourFieldId'
   >,
   template?: any,
 ): DraftKnockoutOptions {
@@ -238,12 +202,18 @@ export function knockoutOptionsFromObject(
     ?? fromBinding?.engravedDepth
     ?? defaults.engravedDepth
     ?? false;
+  const hasRelief = knockoutHasRelief({ relief, engravedDepth });
+  const colourMode = obj.knockoutColourMode
+    ?? fromBinding?.colourMode
+    ?? defaults.colourMode
+    ?? (hasRelief ? 'auto' : undefined);
   return {
     whiteThreshold: obj.knockoutWhiteThreshold
       ?? fromBinding?.whiteThreshold
       ?? defaults.whiteThreshold
       ?? DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
-    engravedDepth: knockoutHasRelief({ relief, engravedDepth }) ? true : engravedDepth,
+    engravedDepth: hasRelief ? true : engravedDepth,
     relief,
+    colourMode,
   };
 }

@@ -58,6 +58,8 @@ export type DraftKnockoutRelief = 'deboss' | 'emboss';
 
 export type KnockoutReliefMode = 'flat' | DraftKnockoutRelief;
 
+export type KnockoutColourMode = 'auto' | 'flat';
+
 export interface DraftKnockoutOptions {
   /** JPG or solid backgrounds: channels at or above this value are treated as transparent (0-255). */
   whiteThreshold?: number;
@@ -65,6 +67,11 @@ export interface DraftKnockoutOptions {
   engravedDepth?: boolean;
   /** Recessed (deboss) or raised (emboss) relief. When set, depth shading is enabled. */
   relief?: DraftKnockoutRelief;
+  /**
+   * Multi-colour logo relief strategy when engravedDepth/relief is on.
+   * `auto` separates ground vs mark colours; `flat` preserves union knockout.
+   */
+  colourMode?: KnockoutColourMode;
   /** Visible band colour under the artwork when engravedDepth is on. */
   bandColour?: string;
   insideColourHint?: string;
@@ -122,6 +129,7 @@ export interface DraftCanvasObject {
   engravedDepth?: boolean;
   knockoutRelief?: DraftKnockoutRelief;
   knockoutWhiteThreshold?: number;
+  knockoutColourMode?: KnockoutColourMode;
 }
 
 export interface DraftCanvasState {

@@ -91,6 +91,7 @@ test('image_fill bindings resolve colour source and target fields', () => {
   expect(mergeKnockoutOptions(template, 419181, 9001)).toEqual({
     whiteThreshold: 240,
     engravedDepth: true,
+    colourMode: 'auto',
   });
 });
 
