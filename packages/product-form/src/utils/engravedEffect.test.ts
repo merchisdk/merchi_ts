@@ -4,6 +4,7 @@ import {
   embossShadingForBand,
   engravedMetricsForSize,
   parseCssHexColour,
+  embossFaceColour,
   embossSurfaceOptions,
   raisedColour,
   recessColour,
@@ -39,22 +40,27 @@ test('raisedColour lightens band like recessColour darkens', () => {
   expect(parseCssHexColour(raisedColour({ bandColour: band }))!.r).toBeGreaterThan(204);
 });
 
-test('embossShadingForBand softens outer shadow on dark bands', () => {
+test('embossShadingForBand uses lighter drop shadow alpha on white bands', () => {
   const white = embossShadingForBand(bandLuminance('#ffffff'));
   const red = embossShadingForBand(bandLuminance('#cc0000'));
-  expect(white.useGreyShadow).toBe(true);
-  expect(white.shadowOpacityScale).toBeGreaterThan(red.shadowOpacityScale);
-  expect(white.faceShadeOpacity).toBeGreaterThan(0);
+  expect(white.lightBand).toBe(true);
+  expect(red.lightBand).toBe(false);
+  expect(white.dropShadowAlpha).toBeLessThan(red.dropShadowAlpha);
 });
 
-test('embossSurfaceOptions limits inside tint', () => {
+test('embossFaceColour lifts saturated red without inside tint', () => {
+  expect(embossFaceColour('#cc0000').toLowerCase()).toBe('#d61414');
+  expect(embossFaceColour('#ffffff')).toBe('#ffffff');
+});
+
+test('embossSurfaceOptions strips inside colour hint', () => {
   const opts = embossSurfaceOptions({
     bandColour: '#cc0000',
     insideColourHint: '#0066dd',
     insideBlend: 0.16,
   });
-  expect(opts.insideBlend).toBeLessThanOrEqual(0.04);
-  expect(opts.lightenFactor).toBe(1.05);
+  expect(opts.insideColourHint).toBeUndefined();
+  expect(opts.insideBlend).toBe(0);
 });
 
 test('debossShadingForBand softens shadow on dark bands', () => {
