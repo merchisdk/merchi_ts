@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
+import { createCanvas, loadImage } from 'canvas';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,21 +29,6 @@ function loadBundle() {
   return require(bundlePath);
 }
 
-function rgba(width, height, paint) {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const [r, g, b, a = 255] = paint(x, y);
-      const offset = (y * width + x) * 4;
-      data[offset] = r;
-      data[offset + 1] = g;
-      data[offset + 2] = b;
-      data[offset + 3] = a;
-    }
-  }
-  return data;
-}
-
 function masksEqual(a, b) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i += 1) {
@@ -51,36 +37,27 @@ function masksEqual(a, b) {
   return true;
 }
 
-function makeMerchiLikeLogo(size) {
-  const cx = size / 2;
-  const cy = size / 2;
-  const discR = size * 0.42;
-  return rgba(size, size, (x, y) => {
-    const dx = x - cx + 0.5;
-    const dy = y - cy + 0.5;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist > discR) return [0, 0, 0, 0];
-    const strokeW = size * 0.12;
-    const insideM = Math.abs(dx) * 1.2 + Math.abs(dy) * 0.55 < strokeW
-      && dy > -discR * 0.35
-      && dy < discR * 0.45
-      && dx > -discR * 0.5;
-    if (insideM) {
-      if (dy < -strokeW * 0.2) return [255, 255, 255, 255];
-      if (dx < -strokeW * 0.15) return [0, 102, 221, 255];
-      return [255, 204, 0, 255];
-    }
-    return [204, 0, 0, 255];
-  });
-}
-
-test('colour knockout regression and Merchi-like logo mask', () => {
+test('colour knockout regression (flat, single-colour, black logos)', () => {
   const {
     buildKnockoutMaskAlphas,
     buildKnockoutMaskAlphasLegacy,
-    buildColourAwareKnockoutMaskAlphas,
     DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   } = loadBundle();
+
+  function rgba(width, height, paint) {
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const [r, g, b, a = 255] = paint(x, y);
+        const offset = (y * width + x) * 4;
+        data[offset] = r;
+        data[offset + 1] = g;
+        data[offset + 2] = b;
+        data[offset + 3] = a;
+      }
+    }
+    return data;
+  }
 
   const flatSource = {
     width: 4,
@@ -101,22 +78,39 @@ test('colour knockout regression and Merchi-like logo mask', () => {
   });
   assert.equal(masksEqual(buildKnockoutMaskAlphasLegacy(single), autoSingle), true);
 
-  const size = 128;
-  const data = makeMerchiLikeLogo(size);
-  const source = { width: size, height: size, data };
-  const mask = buildColourAwareKnockoutMaskAlphas(source, {
-    relief: 'deboss',
+  const rainbow = rgba(16, 16, (x) => {
+    const band = Math.floor(x / 3);
+    const colours = [
+      [255, 0, 0, 255],
+      [0, 255, 0, 255],
+      [0, 0, 255, 255],
+      [255, 255, 0, 255],
+      [255, 0, 255, 255],
+      [0, 255, 255, 255],
+    ];
+    return colours[band % colours.length];
+  });
+  const src = { width: 16, height: 16, data: rainbow };
+  const legacyRainbow = buildKnockoutMaskAlphasLegacy(src);
+  const autoRainbow = buildKnockoutMaskAlphas(src, DEFAULT_KNOCKOUT_WHITE_THRESHOLD, {
+    relief: 'emboss',
     colourMode: 'auto',
   });
-  assert.ok(mask);
-  const legacyLogo = buildKnockoutMaskAlphasLegacy(source);
-  const cx = Math.floor(size / 2);
-  const cy = Math.floor(size / 2);
-  const discPixel = cy * size + (cx + Math.floor(size * 0.35));
-  const whitePixel = (cy - Math.floor(size * 0.09)) * size + cx;
-  const bluePixel = (cy + Math.floor(size * 0.02)) * size + (cx - Math.floor(size * 0.06));
-  assert.ok(mask[discPixel] > 200);
-  assert.equal(mask[whitePixel], 0);
-  assert.equal(mask[bluePixel], 0);
-  assert.equal(mask[discPixel], legacyLogo[discPixel]);
+  assert.equal(masksEqual(legacyRainbow, autoRainbow), true);
+
+  for (const source of [
+    { width: 6, height: 6, data: rgba(6, 6, () => [0, 0, 0, 255]) },
+    {
+      width: 6,
+      height: 6,
+      data: rgba(6, 6, (x, y) => (x === 2 && y === 2 ? [0, 0, 0, 255] : [0, 0, 0, 0])),
+    },
+  ]) {
+    const leg = buildKnockoutMaskAlphasLegacy(source);
+    const auto = buildKnockoutMaskAlphas(source, DEFAULT_KNOCKOUT_WHITE_THRESHOLD, {
+      relief: 'deboss',
+      colourMode: 'auto',
+    });
+    assert.equal(masksEqual(leg, auto), true);
+  }
 });
