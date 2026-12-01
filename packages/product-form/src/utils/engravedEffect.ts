@@ -16,7 +16,11 @@ export interface DebossOptions {
   insideBlend?: number;
   /** Multiplier on band RGB, e.g. 0.82 for ~18% darker. */
   darkenFactor?: number;
+  /** Multiplier on band RGB for emboss, e.g. 1.1 for ~10% lighter. */
+  lightenFactor?: number;
 }
+
+export type EngravedBandOptions = DebossOptions;
 
 const DEBOSS_SUPERSAMPLE = 3;
 
@@ -349,6 +353,237 @@ export function applyDebossFromMask(
   exportDebossLayer(ctx, wctx, smoothMask, width, height, bandRgb, recessRgb);
 }
 
+interface BandEmbossShading {
+  highlightLift: number;
+  highlightBlurScale: number;
+  highlightOpacityScale: number;
+  highlightOffsetScale: number;
+  shadowShade: number;
+  shadowBlurScale: number;
+  shadowOpacityScale: number;
+  shadowOffsetScale: number;
+  highlightBlendToRaised: number;
+}
+
+/** Mirror deboss: stronger highlight on light bands; softer outer shadow on dark/saturated bands. */
+export function embossShadingForBand(lum: number): BandEmbossShading {
+  if (lum >= 0.82) {
+    return {
+      highlightLift: 0.14,
+      highlightBlurScale: 1.05,
+      highlightOpacityScale: 1.12,
+      highlightOffsetScale: 1,
+      shadowShade: -0.22,
+      shadowBlurScale: 1.15,
+      shadowOpacityScale: 0.65,
+      shadowOffsetScale: 1,
+      highlightBlendToRaised: 0,
+    };
+  }
+  const t = Math.min(1, Math.max(0, (0.82 - lum) / 0.62));
+  return {
+    highlightLift: 0.1 + (1 - t) * 0.04,
+    highlightBlurScale: 0.95 + t * 0.55,
+    highlightOpacityScale: 0.55 + (1 - t) * 0.35,
+    highlightOffsetScale: 1 - t * 0.2,
+    shadowShade: -0.18 - t * 0.12,
+    shadowBlurScale: 1.2 + t * 0.95,
+    shadowOpacityScale: 0.28 + (1 - t) * 0.22,
+    shadowOffsetScale: 0.92 + t * 0.08,
+    highlightBlendToRaised: t * 0.45,
+  };
+}
+
+export function raisedColour({
+  bandColour,
+  insideColourHint,
+  insideBlend = 0.14,
+  lightenFactor = 1.1,
+}: DebossOptions): string {
+  const light = shadeCssColour(bandColour, lightenFactor - 1);
+  if (!insideColourHint) return light;
+  const hint = insideColourHint.toLowerCase();
+  const band = bandColour.toLowerCase();
+  if (hint === band) return light;
+  return blendCssColours(light, insideColourHint, insideBlend);
+}
+
+function outerOverlayBeyondMask(
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  offsetX: number,
+  offsetY: number,
+  blur: number,
+  colour: string,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const overlay = document.createElement('canvas');
+  overlay.width = width;
+  overlay.height = height;
+  const ctx = overlay.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = colour;
+  if (blur > 0) ctx.filter = `blur(${blur}px)`;
+  ctx.fillRect(0, 0, width, height);
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, offsetX, offsetY, width, height);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+  return overlay;
+}
+
+function brightestRaisedCeilingLum(raisedRgb: { r: number; g: number; b: number }): number {
+  return pixelLuminance(raisedRgb.r, raisedRgb.g, raisedRgb.b) * 1.12;
+}
+
+function exportEmbossLayer(
+  ctx: CanvasRenderingContext2D,
+  workCtx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  bandRgb: { r: number; g: number; b: number },
+  raisedRgb: { r: number; g: number; b: number },
+): void {
+  const maskCanvas = mask as HTMLCanvasElement;
+  const maskCtx = maskCanvas.getContext?.('2d');
+  if (!maskCtx) return;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  const workData = workCtx.getImageData(0, 0, width, height);
+  const ceilingLum = brightestRaisedCeilingLum(raisedRgb);
+  const floorLum = pixelLuminance(raisedRgb.r, raisedRgb.g, raisedRgb.b) * 0.86;
+  const bandLum = pixelLuminance(bandRgb.r, bandRgb.g, bandRgb.b);
+  ctx.clearRect(0, 0, width, height);
+  const out = ctx.createImageData(width, height);
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const edge = maskData[offset];
+    const alpha = maskData[offset + 3];
+    const shapeAlpha = Math.max(alpha, edge);
+    const t = shapeAlpha / 255;
+    if (t < 0.008 || workData.data[offset + 3] < 4) {
+      continue;
+    }
+    let r = workData.data[offset];
+    let g = workData.data[offset + 1];
+    let b = workData.data[offset + 2];
+    let lum = pixelLuminance(r, g, b);
+    const compMaxLum = ceilingLum * t + bandLum * (1 - t);
+    const maxLum = Math.max(ceilingLum + 6, compMaxLum);
+    const compMinLum = floorLum * t + bandLum * (1 - t);
+    const minLum = Math.min(floorLum - 4, compMinLum);
+    if (lum < minLum && lum > 0) {
+      const scale = minLum / lum;
+      r = Math.min(255, Math.round(r * scale));
+      g = Math.min(255, Math.round(g * scale));
+      b = Math.min(255, Math.round(b * scale));
+      lum = minLum;
+    }
+    if (lum > maxLum) {
+      const scale = maxLum / lum;
+      r = Math.min(255, Math.round(r * scale));
+      g = Math.min(255, Math.round(g * scale));
+      b = Math.min(255, Math.round(b * scale));
+    }
+    out.data[offset] = r;
+    out.data[offset + 1] = g;
+    out.data[offset + 2] = b;
+    out.data[offset + 3] = Math.round(255 * Math.min(1, t));
+  }
+  ctx.putImageData(out, 0, 0);
+}
+
+/**
+ * Raised relief on the band (light from top-left).
+ * Lighter fill inside the shape; inner highlight on top/left inside edges;
+ * soft drop shadow outside toward bottom/right onto the band.
+ */
+export function applyEmbossFromMask(
+  ctx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  emboss: DebossOptions,
+  metrics: EngravedMetrics,
+): void {
+  const smoothMask = prepareDebossMask(mask, width, height) || mask;
+  const lum = bandLuminance(emboss.bandColour);
+  const shade = embossShadingForBand(lum);
+  const raised = raisedColour(emboss);
+  const raisedRgb = parseCssHexColour(raised) || { r: 255, g: 255, b: 255 };
+  const bandRgb = parseCssHexColour(emboss.bandColour) || raisedRgb;
+  const hiOx = metrics.highlightOffset * shade.highlightOffsetScale;
+  const hiOy = metrics.highlightOffset * shade.highlightOffsetScale;
+  const shadowOx = metrics.shadowOffset * shade.shadowOffsetScale;
+  const shadowOy = metrics.shadowOffset * shade.shadowOffsetScale;
+
+  const work = typeof document !== 'undefined'
+    ? document.createElement('canvas')
+    : null;
+  if (!work) return;
+  work.width = width;
+  work.height = height;
+  const wctx = work.getContext('2d');
+  if (!wctx) return;
+
+  wctx.fillStyle = emboss.bandColour;
+  wctx.fillRect(0, 0, width, height);
+  wctx.fillStyle = raised;
+  wctx.fillRect(0, 0, width, height);
+  wctx.globalCompositeOperation = 'destination-in';
+  wctx.drawImage(smoothMask, 0, 0, width, height);
+  wctx.globalCompositeOperation = 'source-over';
+
+  const highlightPeak = shadeCssColour(emboss.bandColour, shade.highlightLift);
+  const highlightFill = shade.highlightBlendToRaised > 0
+    ? blendCssColours(raised, highlightPeak, shade.highlightBlendToRaised)
+    : highlightPeak;
+  const highlight = innerOverlay(
+    smoothMask,
+    width,
+    height,
+    -hiOx,
+    -hiOy,
+    Math.max(1, metrics.blur * shade.highlightBlurScale),
+    highlightFill,
+  );
+  if (highlight) {
+    wctx.save();
+    wctx.globalCompositeOperation = 'source-atop';
+    wctx.globalAlpha = metrics.highlightOpacity * shade.highlightOpacityScale;
+    wctx.drawImage(highlight, 0, 0, width, height);
+    wctx.restore();
+  }
+
+  const shadowFill = shadeCssColour(emboss.bandColour, shade.shadowShade);
+  const shadowBlur = metrics.blur * shade.shadowBlurScale;
+  const shadow = outerOverlayBeyondMask(
+    smoothMask,
+    width,
+    height,
+    shadowOx,
+    shadowOy,
+    shadowBlur,
+    shadowFill,
+  );
+  if (shadow) {
+    wctx.save();
+    wctx.globalCompositeOperation = 'multiply';
+    wctx.globalAlpha = metrics.shadowOpacity * shade.shadowOpacityScale;
+    wctx.drawImage(shadow, 0, 0, width, height);
+    wctx.restore();
+  }
+
+  wctx.globalAlpha = 1;
+  wctx.globalCompositeOperation = 'destination-in';
+  wctx.drawImage(smoothMask, 0, 0, width, height);
+  wctx.globalCompositeOperation = 'source-over';
+
+  exportEmbossLayer(ctx, wctx, smoothMask, width, height, bandRgb, raisedRgb);
+}
+
 /** @deprecated use applyDebossFromMask */
 export function applyEngravedFillFromMask(
   ctx: CanvasRenderingContext2D,
@@ -427,10 +662,12 @@ export function renderTextMaskCanvas(
 export function renderEngravedTextCanvas(
   obj: Pick<
     DraftCanvasObject,
-    'text' | 'fontSize' | 'fontFamily' | 'align' | 'fill' | 'width' | 'height' | 'engravedDepth'
+    'text' | 'fontSize' | 'fontFamily' | 'align' | 'fill' | 'width' | 'height'
+      | 'engravedDepth' | 'knockoutRelief'
   >,
   referenceSize?: number,
-  deboss?: DebossOptions,
+  band?: EngravedBandOptions,
+  relief?: 'deboss' | 'emboss',
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const width = Math.max(1, Math.round(obj.width));
@@ -445,7 +682,8 @@ export function renderEngravedTextCanvas(
   const font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
   const fill = obj.fill || '#111111';
 
-  if (!obj.engravedDepth) {
+  const useRelief = Boolean(obj.engravedDepth);
+  if (!useRelief) {
     ctx.font = font;
     ctx.textBaseline = 'middle';
     ctx.textAlign = textAlign;
@@ -455,20 +693,21 @@ export function renderEngravedTextCanvas(
   }
 
   const mask = renderTextMaskCanvas({ ...obj, width, height });
-  if (!mask || !deboss?.bandColour) return canvas;
+  if (!mask || !band?.bandColour) return canvas;
   const ref = referenceSize ?? Math.max(height, size * 4, 600);
-  applyDebossFromMask(
-    ctx,
-    mask,
-    width,
-    height,
-    {
-      bandColour: deboss.bandColour,
-      insideColourHint: deboss.insideColourHint ?? fill,
-      insideBlend: deboss.insideBlend,
-      darkenFactor: deboss.darkenFactor,
-    },
-    engravedMetricsForSize(ref),
-  );
+  const metrics = engravedMetricsForSize(ref);
+  const surface = {
+    bandColour: band.bandColour,
+    insideColourHint: band.insideColourHint ?? fill,
+    insideBlend: band.insideBlend,
+    darkenFactor: band.darkenFactor,
+    lightenFactor: band.lightenFactor,
+  };
+  const mode = relief ?? (obj.knockoutRelief === 'emboss' ? 'emboss' : 'deboss');
+  if (mode === 'emboss') {
+    applyEmbossFromMask(ctx, mask, width, height, surface, metrics);
+  } else {
+    applyDebossFromMask(ctx, mask, width, height, surface, metrics);
+  }
   return canvas;
 }

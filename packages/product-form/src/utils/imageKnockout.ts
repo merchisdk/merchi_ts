@@ -1,10 +1,38 @@
-import type { DraftCanvasObject, DraftFieldBinding, DraftKnockoutOptions } from './types';
+import type {
+  DraftCanvasObject,
+  DraftFieldBinding,
+  DraftKnockoutOptions,
+  KnockoutReliefMode,
+} from './types';
 import {
   applyDebossFromMask,
+  applyEmbossFromMask,
   engravedMetricsForSize,
   renderEngravedTextCanvas,
 } from './engravedEffect';
 export { renderEngravedTextCanvas };
+
+/**
+ * Resolve flat vs deboss vs emboss from knockout flags.
+ * engravedDepth:true with no relief => deboss; relief set => depth on.
+ */
+export function resolveKnockoutRelief(
+  knockout?: Pick<DraftKnockoutOptions, 'engravedDepth' | 'relief'> | null,
+): KnockoutReliefMode {
+  if (knockout?.relief === 'emboss' || knockout?.relief === 'deboss') {
+    return knockout.relief;
+  }
+  if (knockout?.engravedDepth) {
+    return 'deboss';
+  }
+  return 'flat';
+}
+
+export function knockoutHasRelief(
+  knockout?: Pick<DraftKnockoutOptions, 'engravedDepth' | 'relief'> | null,
+): boolean {
+  return resolveKnockoutRelief(knockout) !== 'flat';
+}
 
 export const DEFAULT_KNOCKOUT_WHITE_THRESHOLD = 248;
 
@@ -122,24 +150,23 @@ export function renderKnockoutCanvas(
   output.height = sampleHeight;
   const ctx = output.getContext('2d');
   if (!ctx) return null;
-  if (options?.engravedDepth && options.bandColour) {
+  const relief = resolveKnockoutRelief(options);
+  const bandOpts = {
+    bandColour: options?.bandColour || '',
+    insideColourHint: options?.insideColourHint ?? (fill || undefined),
+    insideBlend: options?.insideBlend,
+    darkenFactor: options?.darkenFactor,
+  };
+  if (relief !== 'flat' && options?.bandColour) {
     const metrics = engravedMetricsForSize(
       referenceSize ?? Math.max(sampleWidth, sampleHeight),
     );
-    applyDebossFromMask(
-      ctx,
-      mask,
-      sampleWidth,
-      sampleHeight,
-      {
-        bandColour: options.bandColour,
-        insideColourHint: options.insideColourHint ?? (fill || undefined),
-        insideBlend: options.insideBlend,
-        darkenFactor: options.darkenFactor,
-      },
-      metrics,
-    );
-  } else if (options?.engravedDepth) {
+    if (relief === 'emboss') {
+      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, bandOpts, metrics);
+    } else {
+      applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, bandOpts, metrics);
+    }
+  } else if (relief !== 'flat') {
     ctx.fillStyle = fill || '#111111';
     ctx.fillRect(0, 0, sampleWidth, sampleHeight);
     ctx.globalCompositeOperation = 'destination-in';
@@ -193,21 +220,29 @@ export function knockoutBindingForFields(
 }
 
 export function knockoutOptionsFromObject(
-  obj: Pick<DraftCanvasObject, 'knockoutWhiteThreshold' | 'engravedDepth' | 'merchiFieldId' | 'colourFieldId'>,
+  obj: Pick<
+    DraftCanvasObject,
+    'knockoutWhiteThreshold' | 'engravedDepth' | 'knockoutRelief' | 'merchiFieldId' | 'colourFieldId'
+  >,
   template?: any,
 ): DraftKnockoutOptions {
   const defaults = template?.customisationMap?.knockoutDefaults || {};
   const fromBinding = template
     ? knockoutBindingForFields(template, obj.colourFieldId, obj.merchiFieldId)?.knockout
     : undefined;
+  const relief = obj.knockoutRelief
+    ?? fromBinding?.relief
+    ?? defaults.relief;
+  const engravedDepth = obj.engravedDepth
+    ?? fromBinding?.engravedDepth
+    ?? defaults.engravedDepth
+    ?? false;
   return {
     whiteThreshold: obj.knockoutWhiteThreshold
       ?? fromBinding?.whiteThreshold
       ?? defaults.whiteThreshold
       ?? DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
-    engravedDepth: obj.engravedDepth
-      ?? fromBinding?.engravedDepth
-      ?? defaults.engravedDepth
-      ?? false,
+    engravedDepth: knockoutHasRelief({ relief, engravedDepth }) ? true : engravedDepth,
+    relief,
   };
 }
