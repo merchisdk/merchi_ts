@@ -77,6 +77,8 @@ export interface DraftKnockoutOptions {
   insideColourHint?: string;
   insideBlend?: number;
   darkenFactor?: number;
+  /** Multiplier on band RGB for emboss, e.g. 1.1 for ~10% lighter. Absent keeps the engraved default. */
+  lightenFactor?: number;
 }
 
 export interface DraftEditorPermissions {
