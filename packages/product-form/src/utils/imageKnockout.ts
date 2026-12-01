@@ -7,6 +7,7 @@ import type {
 import {
   applyDebossFromMask,
   applyEmbossFromMask,
+  embossSurfaceOptions,
   engravedMetricsForSize,
   renderEngravedTextCanvas,
 } from './engravedEffect';
@@ -162,7 +163,7 @@ export function renderKnockoutCanvas(
       referenceSize ?? Math.max(sampleWidth, sampleHeight),
     );
     if (relief === 'emboss') {
-      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, bandOpts, metrics);
+      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, embossSurfaceOptions(bandOpts), metrics);
     } else {
       applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, bandOpts, metrics);
     }

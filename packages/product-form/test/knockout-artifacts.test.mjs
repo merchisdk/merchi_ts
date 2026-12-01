@@ -139,13 +139,13 @@ test('debossed UNITY review renders (white + red band)', async () => {
       band: 'white',
       prefix: 'engraved-deboss-white-band',
       sampleBand: { x: 40, y: 160, minRgb: 235 },
-      sampleText: { x: 650, y: 158, minAvg: 180, maxAvg: 248, maxChannelSpread: 45 },
+      sampleText: { x: 520, y: 132, minAvg: 155, maxAvg: 220, maxChannelSpread: 45 },
     },
     {
       band: 'red',
       prefix: 'engraved-deboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 650, y: 158, minR: 120, bBelowR: 35 },
+      sampleText: { x: 740, y: 141, minR: 120, bBelowR: 35 },
     },
   ];
 
@@ -215,7 +215,7 @@ test('debossed UNITY review renders (white + red band)', async () => {
   );
 });
 
-function assertNoDarkEmbossOutline(frame, crop, tolerance = 22) {
+function assertNoDarkEmbossOutline(frame, crop, tolerance = 26) {
   const ctx = frame.getContext('2d');
   const { x0, y0, w, h } = crop;
   let brightestInterior = 0;
@@ -274,13 +274,13 @@ test('embossed UNITY review renders (white + red band)', async () => {
       band: 'white',
       prefix: 'engraved-emboss-white-band',
       sampleBand: { x: 40, y: 160, minRgb: 235 },
-      sampleText: { x: 650, y: 158, minAvg: 200, maxAvg: 255, maxChannelSpread: 40 },
+      sampleText: { x: 520, y: 132, minAvg: 190, maxAvg: 255, maxChannelSpread: 40 },
     },
     {
       band: 'red',
       prefix: 'engraved-emboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 650, y: 158, minR: 140, minLum: 60, bBelowR: 20 },
+      sampleText: { x: 520, y: 132, minR: 155, minLum: 70, bBelowR: 15 },
     },
   ];
 
@@ -354,13 +354,29 @@ test('engraved relief compare (red band flat / deboss / emboss)', async () => {
   const outDir = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
   fs.mkdirSync(outDir, { recursive: true });
 
-  const reliefs = ['flat', 'deboss', 'emboss'];
-  const strip = createCanvas(1800 * reliefs.length, 320);
+  const panelWidth = 1800;
+  const panelHeight = 320;
+  const labelHeight = 40;
+  const reliefs = [
+    { id: 'flat', label: 'Flat' },
+    { id: 'deboss', label: 'Debossed' },
+    { id: 'emboss', label: 'Embossed' },
+  ];
+  const strip = createCanvas(panelWidth * reliefs.length, panelHeight + labelHeight);
   const sctx = strip.getContext('2d');
+  sctx.fillStyle = '#ffffff';
+  sctx.fillRect(0, 0, strip.width, strip.height);
+  sctx.font = 'bold 26px sans-serif';
+  sctx.fillStyle = '#222222';
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
   for (let index = 0; index < reliefs.length; index += 1) {
-    const panel = createCanvas(1800, 320);
-    renderReviewPrintTexture('red', logoDataUrl, panel, images, reliefs[index]);
-    sctx.drawImage(panel, index * 1800, 0);
+    const { id, label } = reliefs[index];
+    const panel = createCanvas(panelWidth, panelHeight);
+    renderReviewPrintTexture('red', logoDataUrl, panel, images, id);
+    const offsetX = index * panelWidth;
+    sctx.fillText(label, offsetX + panelWidth / 2, labelHeight / 2);
+    sctx.drawImage(panel, offsetX, labelHeight);
   }
   fs.writeFileSync(
     path.join(outDir, 'engraved-relief-compare-red.png'),

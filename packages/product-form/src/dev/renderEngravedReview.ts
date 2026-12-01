@@ -2,7 +2,7 @@ import { exportDraftPngs } from '../utils/draftExport';
 import { seedOrSyncCanvas } from '../utils/draftTemplates';
 import type { DraftCanvasState } from '../utils/types';
 import { renderKnockoutCanvas } from '../utils/imageKnockout';
-import { bodyColourFromDesign, drawPrintTexture, printAreaFrame } from '../utils/printTexture';
+import { bodyColourFromDesign, drawPrintTexture, type PrintFrame } from '../utils/printTexture';
 import { FieldType } from '../utils/types';
 
 export const REVIEW_FIELD_IDS = {
@@ -103,6 +103,16 @@ export function reviewVariations(band: ReviewBand, logoDataUrl: string) {
   ];
 }
 
+/** Full-band frame for review textures (both print areas, not region 0 only). */
+export function reviewPrintFrame(template: { width?: number; height?: number }): PrintFrame {
+  return {
+    x: 0,
+    y: 0,
+    width: Number(template?.width) || 1800,
+    height: Number(template?.height) || 320,
+  };
+}
+
 export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
   const objects = (state.objects || []).map((obj) => {
     if (Number(obj.merchiFieldId) === REVIEW_FIELD_IDS.logo) {
@@ -167,7 +177,7 @@ export function renderReviewPrintTexture(
 ): void {
   const template = reviewTemplate(relief);
   const state = seedReviewCanvas(band, logoDataUrl, relief);
-  const area = printAreaFrame(template, 0);
+  const area = reviewPrintFrame(template);
   const destHeight = canvas.height;
   const destWidth = canvas.width;
   const background = bodyColourFromDesign(state) || (band === 'white' ? OUTSIDE_WHITE : OUTSIDE_RED);
