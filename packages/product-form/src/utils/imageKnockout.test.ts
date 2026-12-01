@@ -5,6 +5,7 @@ import {
   imageUsesAlphaChannel,
 } from './imageKnockout';
 import {
+  engravedImagePatchForTemplate,
   inferImageTargetFieldId,
   imageFillSourceFieldId,
   mergeKnockoutOptions,
@@ -124,4 +125,115 @@ test('seedOrSyncCanvas applies image_fill knockout colour to uploaded artwork', 
   expect(logo?.artworkRole).toBe('image_fill');
   expect(logo?.fill).toBe('#ffffff');
   expect(usesImageKnockout(logo!)).toBe(true);
+});
+
+test('upload-side image_fill binding places logo and fills from colour field', () => {
+  const template = {
+    id: 1,
+    width: 1000,
+    height: 500,
+    editedByVariationFields: [{ id: 1 }, { id: 2 }],
+    customisationMap: {
+      fieldBindings: [
+        { fieldId: 1, role: 'image_fill', targetFieldId: 2 },
+      ],
+    },
+  };
+  const state = seedOrSyncCanvas(null, template, [
+    {
+      variationFiles: [{ viewUrl: 'https://cdn.example/upload.png' }],
+      variationField: { id: 1, fieldType: FieldType.FILE_UPLOAD, name: 'Logo' },
+    },
+    {
+      value: '3',
+      selectableOptions: [{ optionId: 3, colour: '#112233', value: 'Navy' }],
+      variationField: { id: 2, fieldType: FieldType.COLOUR_SELECT, name: 'Inside color' },
+    },
+  ]);
+  const logo = state.objects.find((obj) => obj.merchiFieldId === 1 && obj.type === 'image');
+  expect(logo?.src).toContain('upload.png');
+  expect(logo?.artworkRole).toBe('image_fill');
+  expect(logo?.fill).toBe('#112233');
+});
+
+test('image_fill colour and upload fields resolve from either binding direction', () => {
+  const colourOnField = {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 10, role: 'image_fill', targetFieldId: 20 }],
+    },
+  };
+  const uploadOnField = {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 20, role: 'image_fill', targetFieldId: 10 }],
+    },
+  };
+  expect(imageFillSourceFieldId(20, colourOnField)).toBe(10);
+  expect(imageFillSourceFieldId(20, uploadOnField)).toBe(10);
+  expect(inferImageTargetFieldId(
+    { id: 10, fieldType: FieldType.COLOUR_SELECT },
+    colourOnField,
+    [{ id: 20, fieldType: FieldType.FILE_UPLOAD }],
+  )).toBe(20);
+  expect(inferImageTargetFieldId(
+    { id: 10, fieldType: FieldType.COLOUR_SELECT },
+    uploadOnField,
+    [{ id: 20, fieldType: FieldType.FILE_UPLOAD }],
+  )).toBe(20);
+});
+
+test('colour field with text_fill and image_fill keeps text colour and logo knockout', () => {
+  const template = {
+    width: 1000,
+    height: 500,
+    editedByVariationFields: [{ id: 2 }, { id: 3 }, { id: 10 }],
+    customisationMap: {
+      fieldBindings: [
+        { fieldId: 2, role: 'text_fill', targetFieldId: 3 },
+        { fieldId: 2, role: 'image_fill', targetFieldId: 10 },
+      ],
+    },
+  };
+  const state = seedOrSyncCanvas(null, template, [
+    {
+      variationFiles: [{ viewUrl: 'https://cdn.example/mark.png' }],
+      variationField: { id: 10, fieldType: FieldType.FILE_UPLOAD, name: 'Logo' },
+    },
+    {
+      value: 'Hello',
+      variationField: { id: 3, fieldType: FieldType.TEXT_INPUT, name: 'Message' },
+    },
+    {
+      value: '5',
+      selectableOptions: [{ optionId: 5, colour: '#abcdef', value: 'Silver' }],
+      variationField: { id: 2, fieldType: FieldType.COLOUR_SELECT, name: 'Inside color' },
+    },
+  ]);
+  const text = state.objects.find((obj) => obj.merchiFieldId === 3);
+  const logo = state.objects.find((obj) => obj.merchiFieldId === 10);
+  expect(text?.fill).toBe('#abcdef');
+  expect(logo?.artworkRole).toBe('image_fill');
+  expect(logo?.fill).toBe('#abcdef');
+});
+
+test('designer image patch applies knockout when template has image_fill', () => {
+  const template = {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 2, role: 'image_fill', targetFieldId: 1, knockout: { engravedDepth: true } }],
+    },
+  };
+  const variations = [
+    {
+      value: '1',
+      selectableOptions: [{ optionId: 1, colour: '#ff00aa', value: 'Pink' }],
+      variationField: { id: 2, fieldType: FieldType.COLOUR_SELECT },
+    },
+    { variationField: { id: 1, fieldType: FieldType.FILE_UPLOAD } },
+  ];
+  expect(engravedImagePatchForTemplate(template, variations)).toMatchObject({
+    artworkRole: 'image_fill',
+    colourFieldId: 2,
+    merchiFieldId: 1,
+    fill: '#ff00aa',
+    engravedDepth: true,
+  });
 });

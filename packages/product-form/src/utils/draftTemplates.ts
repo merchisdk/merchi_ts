@@ -562,6 +562,45 @@ export function bindingForField(
   return bindings.find((item) => Number(item.fieldId) === id);
 }
 
+export function bindingsForField(
+  bindings: DraftFieldBinding[],
+  fieldId: any,
+): DraftFieldBinding[] {
+  const id = Number(fieldId);
+  return bindings.filter((item) => Number(item.fieldId) === id);
+}
+
+function bindingRoleForField(
+  bindings: DraftFieldBinding[],
+  field: any,
+): DraftArtworkRole | undefined {
+  const kind = canvasKindForField(field);
+  const explicit = bindings.filter((item) => item.role && item.role !== 'auto');
+  if (!explicit.length) return undefined;
+  const prefer = (roles: DraftArtworkRole[]) => {
+    for (const role of roles) {
+      if (explicit.some((item) => item.role === role)) return role;
+    }
+    return undefined;
+  };
+  if (kind === 'image') {
+    return prefer(['image_fill', 'image']) || explicit[0].role;
+  }
+  if (kind === 'text') {
+    return prefer(['text_fill', 'text']) || explicit[0].role;
+  }
+  if (kind === 'rect') {
+    return prefer(['text_fill', 'image_fill', 'body_colour_fill']) || explicit[0].role;
+  }
+  return explicit[0].role;
+}
+
+export function fieldHasFillSourceRole(template: any, fieldId: any): boolean {
+  return bindingsForField(fieldBindingsFrom(template), fieldId).some(
+    (item) => item.role === 'text_fill' || item.role === 'image_fill',
+  );
+}
+
 export function editorPolicyForField(template: any, fieldId: any): DraftEditorPermissions {
   const editor = bindingForField(fieldBindingsFrom(template), fieldId)?.editor;
   if (!editor || typeof editor !== 'object') return {};
@@ -667,9 +706,15 @@ export function resolveArtworkRole(
   linkedFields: any[] = [],
 ): DraftArtworkRole {
   const inferred = inferArtworkRole(field, linkedFields);
-  if (inferred === 'body_colour_fill') return 'body_colour_fill';
-  const binding = bindingForField(fieldBindingsFrom(template), field?.id);
-  if (binding?.role && binding.role !== 'auto') return binding.role;
+  const bindings = bindingsForField(fieldBindingsFrom(template), field?.id);
+  if (inferred === 'body_colour_fill') {
+    if (bindings.some((item) => item.role === 'text_fill')) return 'body_colour_fill';
+    const role = bindingRoleForField(bindings, field);
+    if (role && role !== 'auto') return role;
+    return 'body_colour_fill';
+  }
+  const role = bindingRoleForField(bindings, field);
+  if (role && role !== 'auto') return role;
   return inferred;
 }
 
@@ -1127,10 +1172,18 @@ export function inferImageTargetFieldId(
   template: any,
   linkedFields: any[] = [],
 ): number | undefined {
+  const fieldId = Number(field?.id);
   const binding = bindingForField(fieldBindingsFrom(template), field?.id);
   if (binding?.role === 'image_fill' && binding?.targetFieldId != null) {
-    return Number(binding.targetFieldId);
+    const targetId = Number(binding.targetFieldId);
+    if (canvasKindForField(field) === 'image') return fieldId;
+    return targetId;
   }
+  const reverse = fieldBindingsFrom(template).find((item) => (
+    item.role === 'image_fill'
+    && Number(item.targetFieldId) === fieldId
+  ));
+  if (reverse?.fieldId != null) return Number(reverse.fieldId);
   const imageField = linkedFields.find(
     (item) => canvasKindForField(item) === 'image' && item?.id != null,
   );
@@ -1157,6 +1210,64 @@ export function usesImageKnockout(obj: DraftCanvasObject | null | undefined): bo
   return obj?.type === 'image'
     && obj.artworkRole === 'image_fill'
     && Boolean(obj.fill);
+}
+
+/** Stamp designer-added images with image_fill knockout when the template defines that binding. */
+export function engravedImagePatchForTemplate(
+  template: any,
+  variations: any[] = [],
+): Partial<DraftCanvasObject> | null {
+  const binding = fieldBindingsFrom(template).find((item) => item.role === 'image_fill');
+  if (!binding) return null;
+  const fields = variations.map((item) => item?.variationField).filter(Boolean);
+  let imageFieldId: number | undefined;
+  let colourFieldId: number | undefined;
+  const uploadField = fields.find((field) => canvasKindForField(field) === 'image');
+  if (Number(binding.fieldId) === uploadField?.id) {
+    imageFieldId = Number(binding.fieldId);
+    colourFieldId = Number(binding.targetFieldId);
+  } else if (Number(binding.targetFieldId) === uploadField?.id) {
+    imageFieldId = Number(binding.targetFieldId);
+    colourFieldId = Number(binding.fieldId);
+  } else {
+    const colourFromBinding = fields.find(
+      (field) => Number(field.id) === Number(binding.fieldId) && canvasKindForField(field) === 'rect',
+    );
+    const uploadFromBinding = fields.find(
+      (field) => Number(field.id) === Number(binding.targetFieldId) && canvasKindForField(field) === 'image',
+    );
+    if (colourFromBinding && uploadFromBinding) {
+      colourFieldId = Number(binding.fieldId);
+      imageFieldId = Number(binding.targetFieldId);
+    } else if (uploadFromBinding) {
+      imageFieldId = Number(binding.targetFieldId);
+      colourFieldId = imageFillSourceFieldId(imageFieldId, template);
+    } else if (colourFromBinding) {
+      colourFieldId = Number(binding.fieldId);
+      imageFieldId = inferImageTargetFieldId(colourFromBinding, template, fields);
+    } else if (uploadField?.id != null) {
+      imageFieldId = Number(uploadField.id);
+      colourFieldId = imageFillSourceFieldId(imageFieldId, template);
+    }
+  }
+  if (colourFieldId == null) return null;
+  const colourVar = variations.find(
+    (item) => Number(item?.variationField?.id) === Number(colourFieldId),
+  );
+  const fill = colourVar ? variationCanvasContent(colourVar).fill : undefined;
+  const options = mergeKnockoutOptions(
+    template,
+    colourFieldId,
+    imageFieldId ?? colourFieldId,
+  );
+  return {
+    merchiFieldId: imageFieldId,
+    artworkRole: 'image_fill',
+    colourFieldId,
+    fill,
+    engravedDepth: Boolean(options.engravedDepth),
+    knockoutWhiteThreshold: options.whiteThreshold,
+  };
 }
 
 export function fitInside(
@@ -1424,8 +1535,7 @@ export function seedOrSyncCanvas(
 
   for (const variation of linked) {
     const field = variation?.variationField;
-    const role = resolveArtworkRole(field, template, linkedFields);
-    if (role !== 'text_fill' && role !== 'image_fill') continue;
+    if (field?.id == null || !fieldHasFillSourceRole(template, field.id)) continue;
     const index = objects.findIndex(
       (obj) => obj.merchiFieldId === field?.id && obj.type === 'rect'
     );
@@ -1576,7 +1686,7 @@ export function seedOrSyncCanvas(
     const content = variationCanvasContent(variation);
     if (!content.kind || fieldId == null || detached.has(fieldId) || multiIds.has(Number(fieldId))) continue;
     const role = resolveArtworkRole(field, template, linkedFields);
-    if (role === 'text_fill' || role === 'image_fill') continue;
+    if (role === 'text_fill' || (role === 'image_fill' && content.kind !== 'image')) continue;
 
     const found = objects.find((obj) => obj.merchiFieldId === fieldId);
     if (found) {
@@ -1635,13 +1745,23 @@ export function seedOrSyncCanvas(
     const fieldId = field?.id;
     const content = variationCanvasContent(variation);
     if (fieldId == null || detached.has(fieldId) || !content.fill) continue;
-    const role = resolveArtworkRole(field, template, linkedFields);
-    if (role === 'text_fill') {
+    const fillRoles = new Set<DraftArtworkRole>();
+    bindingsForField(fieldBindingsFrom(template), fieldId).forEach((item) => {
+      if (item.role === 'text_fill' || item.role === 'image_fill') fillRoles.add(item.role);
+    });
+    if (fillRoles.size === 0) {
+      const role = resolveArtworkRole(field, template, linkedFields);
+      if (role === 'text_fill' || role === 'image_fill') fillRoles.add(role);
+    }
+    const reverseImageFill = fieldBindingsFrom(template).some((item) => (
+      item.role === 'image_fill' && Number(item.targetFieldId) === Number(fieldId)
+    ));
+    if (reverseImageFill) fillRoles.add('image_fill');
+    if (fillRoles.has('text_fill')) {
       const targetId = inferTextTargetFieldId(field, template, linkedFields);
       applyColourToText(targetId, content.fill, fieldId);
-      continue;
     }
-    if (role === 'image_fill') {
+    if (fillRoles.has('image_fill')) {
       const targetId = inferImageTargetFieldId(field, template, linkedFields);
       applyKnockoutToImage(targetId, content.fill, fieldId);
     }
