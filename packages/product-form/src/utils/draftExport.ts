@@ -1,5 +1,12 @@
 import { cssFontFamily, DEFAULT_DRAFT_FONT, loadDraftFonts } from './draftFonts';
-import { isBackgroundFill, isFullArtboardFill, renderSwirlCanvas, unclipTextBox } from './draftTemplates';
+import {
+  isBackgroundFill,
+  isFullArtboardFill,
+  renderSwirlCanvas,
+  unclipTextBox,
+  usesImageKnockout,
+} from './draftTemplates';
+import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
 import { DraftCanvasObject, DraftCanvasState } from './types';
 
 function resolveFileUrl(url: string, apiUrl?: string): string {
@@ -99,6 +106,7 @@ export async function loadHtmlImageFromSources(
 }
 
 export function draftTextStyle(obj: DraftCanvasObject) {
+  const engraved = Boolean(obj.engravedDepth);
   return {
     text: obj.text || 'Text',
     fontSize: obj.fontSize || 48,
@@ -108,6 +116,10 @@ export function draftTextStyle(obj: DraftCanvasObject) {
     verticalAlign: 'middle',
     lineHeight: 1,
     wrap: 'none',
+    shadowColor: engraved ? 'rgba(0, 0, 0, 0.28)' : undefined,
+    shadowBlur: engraved ? 1.5 : undefined,
+    shadowOffsetX: engraved ? 1 : undefined,
+    shadowOffsetY: engraved ? 1 : undefined,
   };
 }
 
@@ -173,7 +185,17 @@ export async function exportDraftPngs(
       } else if (obj.type === 'text') {
         artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
       } else if (image) {
-        artwork.add(new Konva.Image({ ...geometry, image }));
+        let drawn: HTMLImageElement | HTMLCanvasElement | null = image;
+        if (usesImageKnockout(obj)) {
+          drawn = renderKnockoutCanvas(
+            image,
+            width,
+            height,
+            obj.fill || '#111111',
+            knockoutOptionsFromObject(obj),
+          ) || image;
+        }
+        artwork.add(new Konva.Image({ ...geometry, image: drawn }));
       }
     });
 

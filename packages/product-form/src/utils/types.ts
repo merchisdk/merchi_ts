@@ -51,7 +51,15 @@ export type DraftArtworkRole =
   | 'text'
   | 'image'
   | 'text_fill'
+  | 'image_fill'
   | 'body_colour_fill';
+
+export interface DraftKnockoutOptions {
+  /** JPG or solid backgrounds: channels at or above this value are treated as transparent (0-255). */
+  whiteThreshold?: number;
+  /** Subtle inner shading on knockout edges for engraved text and logos. Default false. */
+  engravedDepth?: boolean;
+}
 
 export interface DraftEditorPermissions {
   allowRotation?: boolean;
@@ -69,6 +77,7 @@ export interface DraftFieldBinding {
   lockAspectRatio?: boolean;
   editor?: DraftEditorPermissions;
   regionRole?: 'print_area' | 'text_placeholder';
+  knockout?: DraftKnockoutOptions;
 }
 
 export interface DraftCanvasObject {
@@ -98,6 +107,9 @@ export interface DraftCanvasObject {
   align?: string;
   src?: string;
   name?: string;
+  /** When artworkRole is image_fill, fill is the engraved colour (usually from a linked colour field). */
+  engravedDepth?: boolean;
+  knockoutWhiteThreshold?: number;
 }
 
 export interface DraftCanvasState {

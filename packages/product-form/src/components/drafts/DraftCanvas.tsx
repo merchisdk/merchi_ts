@@ -6,7 +6,18 @@ import type { DraftCanvasObject, DraftCanvasState } from '../../utils/types';
 import { cssFontFamily, DEFAULT_DRAFT_FONT, loadDraftFonts } from '../../utils/draftFonts';
 import { backgroundComposite, draftTextStyle } from '../../utils/draftExport';
 import { FaMinus, FaPlus } from 'react-icons/fa';
-import { clampOrigin, confineToRegion, fitInside, isBackgroundFill, movementLimitForObject, printAreaGuides, renderSwirlCanvas, unclipTextBox } from '../../utils/draftTemplates';
+import {
+  clampOrigin,
+  confineToRegion,
+  fitInside,
+  isBackgroundFill,
+  movementLimitForObject,
+  printAreaGuides,
+  renderSwirlCanvas,
+  unclipTextBox,
+  usesImageKnockout,
+} from '../../utils/draftTemplates';
+import { knockoutOptionsFromObject, renderKnockoutCanvas } from '../../utils/imageKnockout';
 import { useHtmlImage } from './useHtmlImage';
 
 function SwirlFill({
@@ -69,6 +80,7 @@ function fitView(width: number, height: number, artW: number, artH: number) {
 const CanvasImage = React.forwardRef(function CanvasImage(
   {
     obj,
+    template,
     listening,
     onSelect,
     onChange,
@@ -77,6 +89,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     dragBoundFunc,
   }: {
     obj: DraftCanvasObject;
+    template?: any;
     listening: boolean;
     onSelect: () => void;
     onChange: (patch: Partial<DraftCanvasObject>) => void;
@@ -87,6 +100,17 @@ const CanvasImage = React.forwardRef(function CanvasImage(
   ref: any,
 ) {
   const image = useHtmlImage(obj.src);
+  const knockout = useMemo(() => {
+    if (!image || !usesImageKnockout(obj)) return null;
+    return renderKnockoutCanvas(
+      image,
+      obj.width,
+      obj.height,
+      obj.fill || '#111111',
+      knockoutOptionsFromObject(obj, template),
+    );
+  }, [image, obj, template]);
+  const shownImage = knockout || image;
   React.useEffect(() => {
     if (!image || !obj.lockAspectRatio) return;
     const next = fitInside(
@@ -102,12 +126,12 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     if (sameRatio) return;
     onChange(next);
   }, [image, obj.lockAspectRatio, obj.src]);
-  if (!image) return null;
+  if (!shownImage) return null;
   return (
     <KonvaImage
       ref={ref}
       id={obj.id}
-      image={image}
+      image={shownImage}
       x={obj.x}
       y={obj.y}
       width={obj.width}
@@ -624,6 +648,7 @@ function DraftCanvas({
                     else delete nodeRefs.current[obj.id];
                   }}
                   obj={obj}
+                  template={template}
                   listening={!pinching}
                   allowRotation={transformPolicy?.allowRotation !== false}
                   allowScale={transformPolicy?.allowScale !== false}

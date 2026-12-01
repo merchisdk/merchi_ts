@@ -1,6 +1,6 @@
 {
   "name": "@merchi/product-form",
-  "version": "1.19.91",
+  "version": "1.19.92",
   "description": "A React component for Merchi product forms",
   "main": "lib/index.js",
   "module": "lib/index.js",
@@ -59,16 +59,17 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/uuid": "^9.0.5",
+    "canvas": "3.1.0",
     "compile-sass": "^2.0.0",
     "copyfiles": "^2.4.1",
+    "esbuild": "0.28.2",
     "eslint": "8.47.0",
     "eslint-config-next": "13.4.16",
+    "jsdom": "26.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sass": "1.99.0",
-    "typescript": "^5.1.6",
-    "esbuild": "0.28.2",
-    "jsdom": "26.1.0"
+    "typescript": "^5.1.6"
   },
   "dependencies": {
     "@draft-js-plugins/alignment": "^5.0.3",
@@ -80,18 +81,18 @@
     "@draft-js-plugins/text-alignment": "^2.0.1",
     "@draft-js-plugins/video": "^4.1.2",
     "@hcaptcha/react-hcaptcha": "^1.8.1",
+    "@merchi/sdk": "workspace:^",
     "@types/draft-js": "^0.11.4",
     "draft-js": "^0.11.7",
     "konva": "^10.3.2",
     "lodash": "^4.17.21",
-    "@merchi/sdk": "workspace:^",
     "moment-timezone": "^0.5.45",
     "react-dropzone": "^14.2.3",
     "react-hook-form": "^7.45.4",
     "react-icons": "^4.10.1",
     "react-konva": "^19.2.5",
-    "three": "^0.170.0",
     "react-tooltip": "^5.23.0",
+    "three": "^0.170.0",
     "uuid": "^9.0.0"
   }
 }

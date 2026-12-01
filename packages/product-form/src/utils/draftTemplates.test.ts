@@ -379,6 +379,17 @@ test('regionsForRole and bboxToPixels convert fractional boxes', () => {
   });
 });
 
+test('resolveArtworkRole honours explicit image_fill bindings', () => {
+  expect(resolveArtworkRole({
+    id: 1,
+    fieldType: FieldType.FILE_UPLOAD,
+  }, {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 1, role: 'image_fill', targetFieldId: 2 }],
+    },
+  }, [{ id: 2, fieldType: FieldType.COLOUR_SELECT }])).toBe('image_fill');
+});
+
 test('inferArtworkRole maps colour fields to text or base', () => {
   expect(inferArtworkRole({ fieldType: FieldType.FILE_UPLOAD })).toBe('image');
   expect(inferArtworkRole({ fieldType: FieldType.TEXT_INPUT })).toBe('text');
