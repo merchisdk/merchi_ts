@@ -28,6 +28,7 @@ interface Props {
   states: Record<string, DraftCanvasState | undefined>;
   variations?: any[];
   activeTemplateId?: number | null;
+  active?: boolean;
 }
 
 interface TextureEntry {
@@ -43,14 +44,18 @@ export default function DraftProductPreview({
   states,
   variations,
   activeTemplateId,
+  active = true,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const redrawRef = useRef<() => void>(() => {});
+  const resizeRef = useRef<() => void>(() => {});
   const [error, setError] = React.useState<string | null>(null);
   const latest = useRef({
-    surfaces, templates, sizeTemplates, states, variations, activeTemplateId,
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
   });
-  latest.current = { surfaces, templates, sizeTemplates, states, variations, activeTemplateId };
+  latest.current = {
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
+  };
 
   const signature = useMemo(() => JSON.stringify({
     surfaces,
@@ -73,6 +78,7 @@ export default function DraftProductPreview({
       }
       dispose = view.dispose;
       redrawRef.current = view.redraw;
+      resizeRef.current = view.resize;
       view.redraw();
     }).catch((err: unknown) => {
       if (!cancelled) {
@@ -82,6 +88,7 @@ export default function DraftProductPreview({
     return () => {
       cancelled = true;
       redrawRef.current = () => {};
+      resizeRef.current = () => {};
       dispose();
     };
   }, [modelUrl]);
@@ -90,6 +97,15 @@ export default function DraftProductPreview({
     const frame = requestAnimationFrame(() => redrawRef.current());
     return () => cancelAnimationFrame(frame);
   }, [signature, templates, sizeTemplates]);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const frame = requestAnimationFrame(() => {
+      resizeRef.current();
+      redrawRef.current();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
 
   return (
     <div className='merchi-product-draft-preview3d' ref={hostRef}>
@@ -157,9 +173,10 @@ async function mountPreview(
 
   function frame() {
     if (disposed) return;
+    frameId = requestAnimationFrame(frame);
+    if (getProps().active === false) return;
     controls.update();
     renderer.render(scene, camera);
-    frameId = requestAnimationFrame(frame);
   }
   frame();
 
@@ -277,18 +294,19 @@ async function mountPreview(
     const response = await fetch(url);
     if (!response.ok) throw new Error('Could not load the 3D model');
     const buffer = await response.arrayBuffer();
-    if (disposed) return { redraw, dispose };
+    const view = { redraw, dispose, resize };
+    if (disposed) return view;
     const gltf = await new Promise<any>((resolve, reject) => {
       new GLTFLoader().parse(buffer, '', resolve, reject);
     });
-    if (disposed) return { redraw, dispose };
+    if (disposed) return view;
     scene.add(gltf.scene);
     root = gltf.scene;
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
-    return { redraw, dispose };
+    return view;
   } catch (err) {
     dispose();
     throw err;
