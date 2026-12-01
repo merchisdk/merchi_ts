@@ -72,6 +72,95 @@ function pixelLum(r, g, b) {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+    else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+    else h = ((rn - gn) / d + 4) / 6;
+  }
+  return { h: h * 360, s, l };
+}
+
+function hueDeltaDegrees(a, b) {
+  const d = Math.abs(a - b);
+  return Math.min(d, 360 - d);
+}
+
+function assertEmbossReliefPixels(frame, { bandSample, crop, saturatedRed = false }) {
+  const ctx = frame.getContext('2d');
+  const band = ctx.getImageData(bandSample.x, bandSample.y, 1, 1).data;
+  const bandHsl = rgbToHsl(band[0], band[1], band[2]);
+  const bandLuminance = pixelLum(band[0], band[1], band[2]);
+
+  let face = null;
+  for (let y = crop.y0; y < crop.y0 + crop.h; y += 2) {
+    for (let x = crop.x0; x < crop.x0 + crop.w; x += 2) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      if (p[3] < 200) continue;
+      const lum = pixelLum(p[0], p[1], p[2]);
+      const hsl = rgbToHsl(p[0], p[1], p[2]);
+      const onFace = saturatedRed
+        ? (p[0] >= 150 && p[1] < 90 && p[2] < 90)
+        : (lum >= 235 && hsl.s < 0.12);
+      if (!onFace) continue;
+      let interior = true;
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+        const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+        if (n[3] < 120) interior = false;
+      }
+      if (interior) {
+        face = { x, y, p, hsl, lum };
+        break;
+      }
+    }
+    if (face) break;
+  }
+  assert.ok(face, 'expected emboss face interior sample');
+
+  if (saturatedRed) {
+    assert.ok(
+      hueDeltaDegrees(face.hsl.h, bandHsl.h) <= 5,
+      `face hue ${face.hsl.h.toFixed(1)}° vs band ${bandHsl.h.toFixed(1)}°`,
+    );
+    assert.ok(
+      face.hsl.s >= bandHsl.s * 0.85,
+      `face saturation ${face.hsl.s.toFixed(3)} vs band ${bandHsl.s.toFixed(3)}`,
+    );
+    assert.ok(face.lum >= bandLuminance - 1, 'face luminance should be >= band');
+  }
+
+  let shadowFound = false;
+  for (let y = crop.y0; y < crop.y0 + crop.h - 2; y += 1) {
+    for (let x = crop.x0; x < crop.x0 + crop.w - 2; x += 1) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      const down = ctx.getImageData(x + 2, y + 2, 1, 1).data;
+      if (p[3] < 120 || down[3] < 120) continue;
+      const pLum = pixelLum(p[0], p[1], p[2]);
+      const downLum = pixelLum(down[0], down[1], down[2]);
+      const faceLike = saturatedRed
+        ? (p[0] >= 150 && p[1] < 90)
+        : (pLum >= 246);
+      if (!faceLike || downLum >= pLum - 2) continue;
+      if (bandLuminance - downLum >= 15) {
+        shadowFound = true;
+        break;
+      }
+    }
+    if (shadowFound) break;
+  }
+  assert.ok(shadowFound, 'expected drop shadow 2px down-right of shape edge');
+}
+
 function cropZoom(source, sx, sy, sw, sh, scale) {
   const out = createCanvas(sw * scale, sh * scale);
   const ctx = out.getContext('2d');
@@ -139,13 +228,13 @@ test('debossed UNITY review renders (white + red band)', async () => {
       band: 'white',
       prefix: 'engraved-deboss-white-band',
       sampleBand: { x: 40, y: 160, minRgb: 235 },
-      sampleText: { x: 650, y: 158, minAvg: 180, maxAvg: 248, maxChannelSpread: 45 },
+      sampleText: { x: 520, y: 132, minAvg: 155, maxAvg: 220, maxChannelSpread: 45 },
     },
     {
       band: 'red',
       prefix: 'engraved-deboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 650, y: 158, minR: 120, bBelowR: 35 },
+      sampleText: { x: 740, y: 141, minR: 120, bBelowR: 35 },
     },
   ];
 
@@ -212,5 +301,137 @@ test('debossed UNITY review renders (white + red band)', async () => {
       'logo=two-ring (left of text)',
       'pipeline=seedOrSyncCanvas + exportDraftPngs + drawPrintTexture',
     ].join('\n'),
+  );
+});
+
+test('embossed UNITY review renders (white + red band)', async () => {
+  const {
+    renderReviewDraftPng,
+    renderReviewPrintTexture,
+    OUTSIDE_RED,
+    OUTSIDE_WHITE,
+    INSIDE_BLUE,
+  } = loadReviewBundle();
+  const logoDataUrl = makeTwoRingLogoDataUrl();
+  const logoImage = loadLogoImage(logoDataUrl);
+  const images = new Map([[logoDataUrl, logoImage]]);
+
+  const outDir = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const bands = [
+    {
+      band: 'white',
+      prefix: 'engraved-emboss-white-band',
+      sampleBand: { x: 40, y: 160, minRgb: 235 },
+      sampleText: { x: 520, y: 132, minAvg: 240, maxAvg: 255, maxChannelSpread: 20 },
+    },
+    {
+      band: 'red',
+      prefix: 'engraved-emboss-red-band',
+      sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
+      sampleText: { x: 520, y: 132, minR: 200, minLum: 58, bBelowR: 15 },
+    },
+  ];
+
+  for (const { band, prefix, sampleBand, sampleText } of bands) {
+    const draftPng = await renderReviewDraftPng(band, logoDataUrl, 'emboss');
+    fs.writeFileSync(path.join(outDir, `${prefix}.png`), draftPng);
+
+    const frame = createCanvas(1800, 320);
+    renderReviewPrintTexture(band, logoDataUrl, frame, images, 'emboss');
+    fs.writeFileSync(path.join(outDir, `${prefix}-print.png`), frame.toBuffer('image/png'));
+
+    const ctx = frame.getContext('2d');
+    const bandPx = ctx.getImageData(sampleBand.x, sampleBand.y, 1, 1).data;
+    if (sampleBand.minRgb != null) {
+      assert.ok(
+        bandPx[0] >= sampleBand.minRgb && bandPx[1] >= sampleBand.minRgb && bandPx[2] >= sampleBand.minRgb,
+        `${prefix}: band surface colour`,
+      );
+    } else {
+      assert.ok(
+        bandPx[0] >= sampleBand.minR && bandPx[1] <= sampleBand.maxG,
+        `${prefix}: band surface colour`,
+      );
+    }
+    const textPx = ctx.getImageData(sampleText.x, sampleText.y, 1, 1).data;
+    const textAvg = (textPx[0] + textPx[1] + textPx[2]) / 3;
+  const spread = Math.max(textPx[0], textPx[1], textPx[2]) - Math.min(textPx[0], textPx[1], textPx[2]);
+    if (sampleText.maxChannelSpread != null) {
+      assert.ok(
+        textAvg >= sampleText.minAvg && textAvg <= sampleText.maxAvg && spread <= sampleText.maxChannelSpread,
+        `${prefix}: emboss should read as lighter band-tinted white`,
+      );
+    } else {
+      const textLum = pixelLum(textPx[0], textPx[1], textPx[2]);
+      assert.ok(
+        textPx[0] >= sampleText.minR
+        && textLum >= sampleText.minLum
+        && textPx[0] >= textPx[2] + sampleText.bBelowR,
+        `${prefix}: emboss should lift above red band hue`,
+      );
+    }
+
+    const crop = cropZoom(frame, 80, 50, 780, 200, 3);
+    fs.writeFileSync(
+      path.join(outDir, `${prefix}-closeup-3x.png`),
+      crop.toBuffer('image/png'),
+    );
+    assertEmbossReliefPixels(frame, {
+      bandSample: sampleBand,
+      crop: { y0: 80, x0: 80, w: 780, h: 200 },
+      saturatedRed: band === 'red',
+    });
+  }
+
+  fs.writeFileSync(
+    path.join(outDir, 'engraved-emboss-spec.txt'),
+    [
+      `white=${OUTSIDE_WHITE}`,
+      `red=${OUTSIDE_RED}`,
+      `inside=${INSIDE_BLUE}`,
+      'relief=emboss',
+      'text=UNITY',
+      'logo=two-ring (left of text)',
+    ].join('\n'),
+  );
+});
+
+test('engraved relief compare (red band flat / deboss / emboss)', async () => {
+  const { renderReviewPrintTexture } = loadReviewBundle();
+  const logoDataUrl = makeTwoRingLogoDataUrl();
+  const logoImage = loadLogoImage(logoDataUrl);
+  const images = new Map([[logoDataUrl, logoImage]]);
+  const outDir = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const panelWidth = 1800;
+  const panelHeight = 320;
+  const labelHeight = 40;
+  const reliefs = [
+    { id: 'flat', label: 'Flat' },
+    { id: 'deboss', label: 'Debossed' },
+    { id: 'emboss', label: 'Embossed' },
+  ];
+  const strip = createCanvas(panelWidth * reliefs.length, panelHeight + labelHeight);
+  const sctx = strip.getContext('2d');
+  sctx.fillStyle = '#ffffff';
+  sctx.fillRect(0, 0, strip.width, strip.height);
+  sctx.font = 'bold 26px sans-serif';
+  sctx.fillStyle = '#222222';
+  sctx.textAlign = 'center';
+  sctx.textBaseline = 'middle';
+  for (let index = 0; index < reliefs.length; index += 1) {
+    const { id, label } = reliefs[index];
+    const panel = createCanvas(panelWidth, panelHeight);
+    renderReviewPrintTexture('red', logoDataUrl, panel, images, id);
+    const offsetX = index * panelWidth;
+    sctx.fillText(label, offsetX + panelWidth / 2, labelHeight / 2);
+    sctx.drawImage(panel, offsetX, labelHeight);
+  }
+  fs.writeFileSync(
+    path.join(outDir, 'engraved-relief-compare-red.png'),
+    strip.toBuffer('image/png'),
   );
 });

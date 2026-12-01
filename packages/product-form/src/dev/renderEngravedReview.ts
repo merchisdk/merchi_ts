@@ -2,7 +2,7 @@ import { exportDraftPngs } from '../utils/draftExport';
 import { seedOrSyncCanvas } from '../utils/draftTemplates';
 import type { DraftCanvasState } from '../utils/types';
 import { renderKnockoutCanvas } from '../utils/imageKnockout';
-import { bodyColourFromDesign, drawPrintTexture, printAreaFrame } from '../utils/printTexture';
+import { bodyColourFromDesign, drawPrintTexture, type PrintFrame } from '../utils/printTexture';
 import { FieldType } from '../utils/types';
 
 export const REVIEW_FIELD_IDS = {
@@ -17,9 +17,14 @@ export const OUTSIDE_WHITE = '#ffffff';
 export const INSIDE_BLUE = '#0066dd';
 
 export type ReviewBand = 'red' | 'white';
+export type ReviewRelief = 'flat' | 'deboss' | 'emboss';
 
-export function reviewTemplate(depthEnabled: boolean) {
-  const depth = depthEnabled ? { engravedDepth: true } : { engravedDepth: false };
+export function reviewTemplate(relief: ReviewRelief = 'deboss') {
+  const knockout = relief === 'flat'
+    ? { engravedDepth: false as const }
+    : relief === 'emboss'
+      ? { engravedDepth: true as const, relief: 'emboss' as const }
+      : { engravedDepth: true as const };
   return {
     width: 1800,
     height: 320,
@@ -41,7 +46,7 @@ export function reviewTemplate(depthEnabled: boolean) {
           fieldId: REVIEW_FIELD_IDS.inside,
           role: 'text_fill',
           targetFieldId: REVIEW_FIELD_IDS.text,
-          knockout: depth,
+          knockout,
         },
         { fieldId: REVIEW_FIELD_IDS.outside, role: 'body_colour_fill' },
         { fieldId: REVIEW_FIELD_IDS.logo, role: 'auto', regionRole: 'print_area' },
@@ -49,7 +54,7 @@ export function reviewTemplate(depthEnabled: boolean) {
           fieldId: REVIEW_FIELD_IDS.inside,
           role: 'image_fill',
           targetFieldId: REVIEW_FIELD_IDS.logo,
-          knockout: { whiteThreshold: 248, ...depth },
+          knockout: { whiteThreshold: 248, ...knockout },
         },
       ],
       knockoutDefaults: { engravedDepth: false, whiteThreshold: 248 },
@@ -98,6 +103,16 @@ export function reviewVariations(band: ReviewBand, logoDataUrl: string) {
   ];
 }
 
+/** Full-band frame for review textures (both print areas, not region 0 only). */
+export function reviewPrintFrame(template: { width?: number; height?: number }): PrintFrame {
+  return {
+    x: 0,
+    y: 0,
+    width: Number(template?.width) || 1800,
+    height: Number(template?.height) || 320,
+  };
+}
+
 export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
   const objects = (state.objects || []).map((obj) => {
     if (Number(obj.merchiFieldId) === REVIEW_FIELD_IDS.logo) {
@@ -127,8 +142,12 @@ export function layoutReviewCanvas(state: DraftCanvasState): DraftCanvasState {
   return { ...state, objects };
 }
 
-export function seedReviewCanvas(band: ReviewBand, logoDataUrl: string, depthEnabled = true) {
-  const template = reviewTemplate(depthEnabled);
+export function seedReviewCanvas(
+  band: ReviewBand,
+  logoDataUrl: string,
+  relief: ReviewRelief = 'deboss',
+) {
+  const template = reviewTemplate(relief);
   const state = seedOrSyncCanvas(null, template, reviewVariations(band, logoDataUrl));
   return layoutReviewCanvas(state);
 }
@@ -136,8 +155,9 @@ export function seedReviewCanvas(band: ReviewBand, logoDataUrl: string, depthEna
 export async function renderReviewDraftPng(
   band: ReviewBand,
   logoDataUrl: string,
+  relief: ReviewRelief = 'deboss',
 ): Promise<Buffer> {
-  const state = seedReviewCanvas(band, logoDataUrl, true);
+  const state = seedReviewCanvas(band, logoDataUrl, relief);
   const { canvasPreview } = await exportDraftPngs(state, [], [], { renderKnockoutCanvas });
   const base64 = canvasPreview.replace(/^data:image\/png;base64,/, '');
   return Buffer.from(base64, 'base64');
@@ -153,10 +173,11 @@ export function renderReviewPrintTexture(
     toBuffer?: (mime: string) => Buffer;
   },
   images: Map<string, unknown>,
+  relief: ReviewRelief = 'deboss',
 ): void {
-  const template = reviewTemplate(true);
-  const state = seedReviewCanvas(band, logoDataUrl, true);
-  const area = printAreaFrame(template, 0);
+  const template = reviewTemplate(relief);
+  const state = seedReviewCanvas(band, logoDataUrl, relief);
+  const area = reviewPrintFrame(template);
   const destHeight = canvas.height;
   const destWidth = canvas.width;
   const background = bodyColourFromDesign(state) || (band === 'white' ? OUTSIDE_WHITE : OUTSIDE_RED);
