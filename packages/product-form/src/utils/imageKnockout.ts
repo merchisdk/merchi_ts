@@ -7,8 +7,8 @@ import type {
 import {
   applyDebossFromMask,
   applyEmbossFromMask,
-  embossSurfaceOptions,
   engravedMetricsForSize,
+  engravedSurfaceForRelief,
   renderEngravedTextCanvas,
 } from './engravedEffect';
 import {
@@ -17,7 +17,6 @@ import {
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   imageUsesAlphaChannel,
   resolveKnockoutColourMode,
-  renderColourAwareKnockoutCanvas,
   type KnockoutMaskSource,
 } from './imageKnockoutColour';
 export {
@@ -29,6 +28,21 @@ export {
 };
 export type { KnockoutMaskSource };
 export { renderEngravedTextCanvas };
+
+/** Engraved relief surface: same options path as {@link renderEngravedTextCanvas}. */
+export function knockoutEngravedSurface(
+  options: DraftKnockoutOptions | undefined,
+  fill: string,
+  relief: 'deboss' | 'emboss',
+) {
+  return engravedSurfaceForRelief({
+    bandColour: options?.bandColour || fill || '#111111',
+    insideColourHint: options?.insideColourHint ?? fill,
+    insideBlend: options?.insideBlend,
+    darkenFactor: options?.darkenFactor,
+    lightenFactor: options?.lightenFactor,
+  }, relief);
+}
 
 /**
  * Resolve flat vs deboss vs emboss from knockout flags.
@@ -100,44 +114,31 @@ export function renderKnockoutCanvas(
   if (!sampleCtx) return null;
   sampleCtx.drawImage(source, 0, 0, sampleWidth, sampleHeight);
   const sampled = sampleCtx.getImageData(0, 0, sampleWidth, sampleHeight);
-  const relief = resolveKnockoutRelief(options);
-  const colourMode = resolveKnockoutColourMode(options, relief);
-  if (relief !== 'flat' && colourMode === 'auto' && options?.bandColour) {
-    const colourCanvas = renderColourAwareKnockoutCanvas(
-      { width: sampleWidth, height: sampleHeight, data: sampled.data },
-      sampleWidth,
-      sampleHeight,
-      fill,
-      options,
-      referenceSize,
-    );
-    if (colourCanvas) return colourCanvas;
-  }
   const mask = renderKnockoutMaskCanvas(
     { width: sampleWidth, height: sampleHeight, data: sampled.data },
     options,
   );
   if (!mask) return null;
 
+  const relief = resolveKnockoutRelief(options);
   const output = document.createElement('canvas');
   output.width = sampleWidth;
   output.height = sampleHeight;
   const ctx = output.getContext('2d');
   if (!ctx) return null;
-  const bandOpts = {
-    bandColour: options?.bandColour || '',
-    insideColourHint: options?.insideColourHint ?? (fill || undefined),
-    insideBlend: options?.insideBlend,
-    darkenFactor: options?.darkenFactor,
-  };
   if (relief !== 'flat' && options?.bandColour) {
     const metrics = engravedMetricsForSize(
       referenceSize ?? Math.max(sampleWidth, sampleHeight),
     );
+    const surface = knockoutEngravedSurface(
+      options,
+      fill,
+      relief === 'emboss' ? 'emboss' : 'deboss',
+    );
     if (relief === 'emboss') {
-      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, embossSurfaceOptions(bandOpts), metrics);
+      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics);
     } else {
-      applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, bandOpts, metrics);
+      applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics);
     }
   } else if (relief !== 'flat') {
     ctx.fillStyle = fill || '#111111';

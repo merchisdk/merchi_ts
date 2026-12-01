@@ -167,6 +167,21 @@ export function blendCssColours(base: string, tint: string, amount: number): str
   });
 }
 
+/** Shared band surface options for engraved text and knockout relief (deboss or emboss). */
+export function engravedSurfaceForRelief(
+  band: DebossOptions,
+  relief: 'deboss' | 'emboss',
+): DebossOptions {
+  const base: DebossOptions = {
+    bandColour: band.bandColour,
+    insideColourHint: band.insideColourHint,
+    insideBlend: band.insideBlend,
+    darkenFactor: band.darkenFactor,
+    lightenFactor: band.lightenFactor,
+  };
+  return relief === 'emboss' ? embossSurfaceOptions(base) : base;
+}
+
 export function recessColour({
   bandColour,
   insideColourHint,
@@ -707,14 +722,14 @@ export function renderEngravedTextCanvas(
   if (!mask || !band?.bandColour) return canvas;
   const ref = referenceSize ?? Math.max(height, size * 4, 600);
   const metrics = engravedMetricsForSize(ref);
-  const surface = embossSurfaceOptions({
+  const mode = relief ?? (obj.knockoutRelief === 'emboss' ? 'emboss' : 'deboss');
+  const surface = engravedSurfaceForRelief({
     bandColour: band.bandColour,
     insideColourHint: band.insideColourHint ?? fill,
     insideBlend: band.insideBlend,
     darkenFactor: band.darkenFactor,
     lightenFactor: band.lightenFactor,
-  });
-  const mode = relief ?? (obj.knockoutRelief === 'emboss' ? 'emboss' : 'deboss');
+  }, mode);
   if (mode === 'emboss') {
     applyEmbossFromMask(ctx, mask, width, height, surface, metrics);
   } else {
