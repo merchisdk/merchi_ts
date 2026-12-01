@@ -14,6 +14,7 @@ import {
   FaClone,
   FaCloudUploadAlt,
   FaEllipsisH,
+  FaArrowsAlt,
   FaExchangeAlt,
   FaFillDrip,
   FaFont,
@@ -297,7 +298,19 @@ export default function DraftDesignerSheet({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const [imagePanelOpen, setImagePanelOpen] = useState(false);
-  const [mobileView, setMobileView] = useState<'design' | 'product'>('design');
+  const [layout, setLayout] = useState<'side' | 'stack'>('side');
+  const [previewOpen, setPreviewOpen] = useState(true);
+  const [previewFirst, setPreviewFirst] = useState(false);
+  const layoutChosen = useRef(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const previewPaneRef = useRef<HTMLDivElement>(null);
+  const moveDrag = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressMoveClick = useRef(false);
   const [dragOver, setDragOver] = useState(false);
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
   const [dropHint, setDropHint] = useState<{ id: string; place: LayerDropPlace } | null>(null);
@@ -405,6 +418,11 @@ export default function DraftDesignerSheet({
   useEffect(() => {
     if (open) ensureDraftFonts();
   }, [open]);
+
+  useEffect(() => {
+    if (layoutChosen.current) return;
+    if (window.matchMedia('(max-width: 767px)').matches) setLayout('stack');
+  }, []);
 
   useEffect(() => {
     designerMainRef.current?.toggleAttribute('inert', saving);
@@ -1126,6 +1144,74 @@ export default function DraftDesignerSheet({
     </>
   );
 
+  function showLayout(next: 'side' | 'stack') {
+    layoutChosen.current = true;
+    setLayout(next);
+    setPreviewOpen(true);
+  }
+
+  function placePreview(clientX: number, clientY: number) {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const beforeTemplate = layout === 'side'
+      ? clientX - rect.left < rect.width / 2
+      : clientY - rect.top < rect.height / 2;
+    setPreviewFirst(beforeTemplate);
+  }
+
+  function clearPreviewDrag() {
+    const pane = previewPaneRef.current;
+    if (!pane) return;
+    pane.style.transform = '';
+    pane.style.zIndex = '';
+  }
+
+  function onMovePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    moveDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+  }
+
+  function onMovePointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+    const drag = moveDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (Math.hypot(dx, dy) <= 4) return;
+    drag.moved = true;
+    const pane = previewPaneRef.current;
+    if (!pane) return;
+    pane.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+    pane.style.zIndex = '3';
+  }
+
+  function onMovePointerUp(event: React.PointerEvent<HTMLButtonElement>) {
+    const drag = moveDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+    moveDrag.current = null;
+    clearPreviewDrag();
+    if (!drag.moved) return;
+    suppressMoveClick.current = true;
+    window.setTimeout(() => {
+      suppressMoveClick.current = false;
+    }, 0);
+    placePreview(event.clientX, event.clientY);
+  }
+
+  function onMoveClick() {
+    if (suppressMoveClick.current) {
+      suppressMoveClick.current = false;
+      return;
+    }
+    setPreviewFirst((current) => !current);
+  }
+
   if (!open || typeof document === 'undefined') return null;
 
   return createPortal(
@@ -1288,29 +1374,37 @@ export default function DraftDesignerSheet({
 
         <div className='merchi-product-draft-sheet-body'>
           {previewModelUrl ? (
-            <div className='merchi-product-draft-view-toggle' role='tablist' aria-label='Designer view'>
+            <div className='merchi-product-draft-view-toggle' role='group' aria-label='Preview layout'>
               <button
                 type='button'
-                role='tab'
-                aria-selected={mobileView === 'design'}
-                className={`merchi-product-draft-chip${mobileView === 'design' ? ' is-active' : ''}`}
-                onClick={() => setMobileView('design')}
+                aria-pressed={layout === 'side'}
+                className={`merchi-product-draft-chip${layout === 'side' ? ' is-active' : ''}`}
+                onClick={() => showLayout('side')}
               >
-                Design
+                Side by side
               </button>
               <button
                 type='button'
-                role='tab'
-                aria-selected={mobileView === 'product'}
-                className={`merchi-product-draft-chip${mobileView === 'product' ? ' is-active' : ''}`}
-                onClick={() => setMobileView('product')}
+                aria-pressed={layout === 'stack'}
+                className={`merchi-product-draft-chip${layout === 'stack' ? ' is-active' : ''}`}
+                onClick={() => showLayout('stack')}
               >
-                On product
+                Stacked
               </button>
+              {previewOpen ? null : (
+                <button
+                  type='button'
+                  className='merchi-product-draft-chip'
+                  onClick={() => setPreviewOpen(true)}
+                >
+                  Show preview
+                </button>
+              )}
             </div>
           ) : null}
           <div
-            className={`merchi-product-draft-stage${previewModelUrl ? ' has-preview' : ''} is-${mobileView}`}
+            ref={stageRef}
+            className={`merchi-product-draft-stage${previewModelUrl && previewOpen ? ` has-preview is-${layout}${previewFirst ? ' is-preview-first' : ''}` : ''}`}
           >
           <div className='merchi-product-draft-stage-pane is-design'>
           <DraftCanvasBoundary>
@@ -1347,7 +1441,30 @@ export default function DraftDesignerSheet({
           </DraftCanvasBoundary>
           </div>
           {previewModelUrl ? (
-            <div className='merchi-product-draft-stage-pane is-preview'>
+            <div
+              ref={previewPaneRef}
+              className={`merchi-product-draft-stage-pane is-preview${previewOpen ? '' : ' is-closed'}`}
+            >
+              <button
+                type='button'
+                className='merchi-product-draft-icon-btn merchi-product-draft-preview-move'
+                aria-label='Move preview'
+                onPointerDown={onMovePointerDown}
+                onPointerMove={onMovePointerMove}
+                onPointerUp={onMovePointerUp}
+                onPointerCancel={onMovePointerUp}
+                onClick={onMoveClick}
+              >
+                <FaArrowsAlt />
+              </button>
+              <button
+                type='button'
+                className='merchi-product-draft-icon-btn merchi-product-draft-preview-close'
+                onClick={() => setPreviewOpen(false)}
+                aria-label='Close preview'
+              >
+                <FaTimes />
+              </button>
               <React.Suspense
                 fallback={
                   <div className='merchi-product-draft-canvas-fallback'>Loading product…</div>
@@ -1361,6 +1478,7 @@ export default function DraftDesignerSheet({
                   states={textureStates}
                   variations={variationsForGroup(formValues, groupIndex)}
                   activeTemplateId={template?.id}
+                  active={previewOpen}
                 />
               </React.Suspense>
             </div>
