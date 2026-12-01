@@ -18,7 +18,7 @@ export interface DebossOptions {
   darkenFactor?: number;
 }
 
-const DEBOSS_SUPERSAMPLE = 2;
+const DEBOSS_SUPERSAMPLE = 3;
 
 /** Scale recessed detail from band height (600px reference). */
 export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
@@ -67,7 +67,7 @@ export function prepareDebossMask(
     softened.height = hiH;
     const softCtx = softened.getContext('2d');
     if (softCtx) {
-      softCtx.filter = `blur(${0.75 * ss}px)`;
+      softCtx.filter = `blur(${0.55 * ss}px)`;
       softCtx.drawImage(hi, 0, 0);
       softCtx.filter = 'none';
       hiCtx.clearRect(0, 0, hiW, hiH);
@@ -167,12 +167,13 @@ function innerOverlay(
   return overlay;
 }
 
-/** Opaque recess interior with soft anti-aliased edge alphas from the smoothed mask. */
-function applySoftMaskAlpha(
+/** Clip to the mask and soften fringe pixels so anti-aliased edges stay clean. */
+function finalizeDebossEdges(
   ctx: CanvasRenderingContext2D,
   mask: CanvasImageSource,
   width: number,
   height: number,
+  recessRgb: { r: number; g: number; b: number },
 ): void {
   const maskCanvas = mask as HTMLCanvasElement;
   const maskCtx = maskCanvas.getContext?.('2d');
@@ -183,20 +184,33 @@ function applySoftMaskAlpha(
     const edge = maskData[offset];
     const alpha = maskData[offset + 3];
     const shapeAlpha = Math.max(alpha, edge);
-    if (shapeAlpha < 10) {
+    const t = shapeAlpha / 255;
+    if (t < 0.02) {
+      out.data[offset] = 0;
+      out.data[offset + 1] = 0;
+      out.data[offset + 2] = 0;
       out.data[offset + 3] = 0;
       continue;
     }
-    const cover = shapeAlpha >= 220 ? 255 : shapeAlpha;
-    const existing = out.data[offset + 3];
-    out.data[offset + 3] = Math.min(255, Math.round((existing / 255) * cover));
-    if (shapeAlpha >= 235) out.data[offset + 3] = 255;
+    if (t < 0.88) {
+      const mix = Math.min(1, Math.max(0, (t - 0.15) / 0.73));
+      const avg = (out.data[offset] + out.data[offset + 1] + out.data[offset + 2]) / 3;
+      const floorAvg = (recessRgb.r + recessRgb.g + recessRgb.b) / 3;
+      if (avg < floorAvg * 0.72) {
+        const pull = 1 - mix;
+        out.data[offset] = Math.round(out.data[offset] * mix + recessRgb.r * pull);
+        out.data[offset + 1] = Math.round(out.data[offset + 1] * mix + recessRgb.g * pull);
+        out.data[offset + 2] = Math.round(out.data[offset + 2] * mix + recessRgb.b * pull);
+      }
+    }
+    out.data[offset + 3] = Math.round(255 * Math.min(1, t));
   }
   ctx.putImageData(out, 0, 0);
 }
 
 /**
- * Recess into the band surface: slightly darker than the band, with soft inner shade/highlight.
+ * Recess into the band surface (light from top-left).
+ * Inner shadow on top/left inside edges; thin highlight on bottom/right inside edges.
  */
 export function applyDebossFromMask(
   ctx: CanvasRenderingContext2D,
@@ -209,12 +223,13 @@ export function applyDebossFromMask(
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
   const lum = bandLuminance(deboss.bandColour);
   const lightBand = lum > 0.82;
-  const shadeAmt = lightBand ? -0.38 : -0.32;
-  const liftAmt = lightBand ? 0.16 : 0.12;
-  const shadowStrength = metrics.shadowOpacity * (lightBand ? 1.2 : 1);
-  const highlightStrength = metrics.highlightOpacity * (lightBand ? 1.25 : 1);
-
   const recess = recessColour(deboss);
+  const recessRgb = parseCssHexColour(recess) || { r: 40, g: 40, b: 40 };
+  const shadowOx = metrics.shadowOffset;
+  const shadowOy = metrics.shadowOffset;
+  const hiOx = metrics.highlightOffset;
+  const hiOy = metrics.highlightOffset;
+
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = recess;
   ctx.fillRect(0, 0, width, height);
@@ -222,45 +237,49 @@ export function applyDebossFromMask(
   ctx.drawImage(smoothMask, 0, 0, width, height);
   ctx.globalCompositeOperation = 'source-over';
 
-  const shadowFill = shadeCssColour(deboss.bandColour, shadeAmt);
-  const shadowBlur = metrics.blur * (lightBand ? 1.15 : 1);
+  const shadowFill = shadeCssColour(deboss.bandColour, lightBand ? -0.32 : -0.26);
+  const shadowBlur = metrics.blur * (lightBand ? 1.1 : 1);
+  // Lip above casts down: clip dark layer with mask shifted up-left (not down-right).
   const shadow = innerOverlay(
     smoothMask,
     width,
     height,
-    metrics.shadowOffset,
-    metrics.shadowOffset,
+    -shadowOx,
+    -shadowOy,
     shadowBlur,
     shadowFill,
   );
   if (shadow) {
     ctx.save();
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = shadowStrength;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = metrics.shadowOpacity * (lightBand ? 1.1 : 1);
     ctx.drawImage(shadow, 0, 0, width, height);
     ctx.restore();
   }
 
-  const highlightFill = shadeCssColour(deboss.bandColour, liftAmt);
+  const highlightFill = shadeCssColour(deboss.bandColour, lightBand ? 0.12 : 0.09);
   const highlight = innerOverlay(
     smoothMask,
     width,
     height,
-    -metrics.highlightOffset,
-    -metrics.highlightOffset,
-    Math.max(1.5, metrics.blur * 0.65),
+    hiOx,
+    hiOy,
+    Math.max(1, metrics.blur * 0.35),
     highlightFill,
   );
   if (highlight) {
     ctx.save();
     ctx.globalCompositeOperation = 'source-atop';
-    ctx.globalAlpha = highlightStrength;
+    ctx.globalAlpha = metrics.highlightOpacity * (lightBand ? 1.15 : 1);
     ctx.drawImage(highlight, 0, 0, width, height);
     ctx.restore();
   }
 
   ctx.globalAlpha = 1;
-  applySoftMaskAlpha(ctx, smoothMask, width, height);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(smoothMask, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+  finalizeDebossEdges(ctx, smoothMask, width, height, recessRgb);
 }
 
 /** @deprecated use applyDebossFromMask */
