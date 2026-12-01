@@ -4,6 +4,7 @@ import {
   embossShadingForBand,
   engravedMetricsForSize,
   parseCssHexColour,
+  embossSurfaceOptions,
   raisedColour,
   recessColour,
   shadeCssColour,
@@ -41,8 +42,19 @@ test('raisedColour lightens band like recessColour darkens', () => {
 test('embossShadingForBand softens outer shadow on dark bands', () => {
   const white = embossShadingForBand(bandLuminance('#ffffff'));
   const red = embossShadingForBand(bandLuminance('#cc0000'));
+  expect(white.useGreyShadow).toBe(true);
   expect(white.shadowOpacityScale).toBeGreaterThan(red.shadowOpacityScale);
-  expect(red.highlightBlendToRaised).toBeGreaterThan(0);
+  expect(white.faceShadeOpacity).toBeGreaterThan(0);
+});
+
+test('embossSurfaceOptions limits inside tint', () => {
+  const opts = embossSurfaceOptions({
+    bandColour: '#cc0000',
+    insideColourHint: '#0066dd',
+    insideBlend: 0.16,
+  });
+  expect(opts.insideBlend).toBeLessThanOrEqual(0.04);
+  expect(opts.lightenFactor).toBe(1.05);
 });
 
 test('debossShadingForBand softens shadow on dark bands', () => {
