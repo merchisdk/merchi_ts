@@ -13,7 +13,9 @@ import {
 import {
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   knockoutBindingForFields,
+  knockoutHasRelief,
   knockoutOptionsFromObject,
+  resolveKnockoutRelief,
 } from './imageKnockout';
 import { DEFAULT_DRAFT_FONT, cssFontFamily } from './draftFonts';
 import { embroideryPixels, parseEmbroideryValue } from './embroidery';
@@ -1158,6 +1160,7 @@ export function mergeKnockoutOptions(
       ? Number(defaults.whiteThreshold)
       : DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
     engravedDepth: Boolean(defaults.engravedDepth),
+    relief: defaults.relief,
   };
   const binding = knockoutBindingForFields(template, colourFieldId, targetFieldId);
   if (!binding?.knockout) return merged;
@@ -1166,6 +1169,12 @@ export function mergeKnockoutOptions(
   }
   if (typeof binding.knockout.engravedDepth === 'boolean') {
     merged.engravedDepth = binding.knockout.engravedDepth;
+  }
+  if (binding.knockout.relief === 'deboss' || binding.knockout.relief === 'emboss') {
+    merged.relief = binding.knockout.relief;
+  }
+  if (knockoutHasRelief(merged)) {
+    merged.engravedDepth = true;
   }
   return merged;
 }
@@ -1238,7 +1247,10 @@ export function usesImageKnockout(obj: DraftCanvasObject | null | undefined): bo
 }
 
 export function usesDebossedArtwork(obj: DraftCanvasObject | null | undefined): boolean {
-  return Boolean(obj?.engravedDepth)
+  return knockoutHasRelief({
+    engravedDepth: obj?.engravedDepth,
+    relief: obj?.knockoutRelief,
+  })
     && ((obj?.type === 'image' && obj.artworkRole === 'image_fill')
       || obj?.type === 'text');
 }
@@ -1249,14 +1261,23 @@ export function knockoutOptionsForRender(
   template?: any,
 ): DraftKnockoutOptions {
   const options = knockoutOptionsFromObject(obj, template);
-  if (!options.engravedDepth) return options;
+  if (resolveKnockoutRelief(options) === 'flat') return options;
   const deboss = debossOptionsForObject(state, obj);
   return {
     ...options,
+    engravedDepth: true,
     bandColour: deboss.bandColour,
     insideColourHint: deboss.insideColourHint,
     insideBlend: deboss.insideBlend,
   };
+}
+
+export function engravedReliefForObject(
+  obj: DraftCanvasObject,
+  template?: any,
+): 'deboss' | 'emboss' {
+  const mode = resolveKnockoutRelief(knockoutOptionsFromObject(obj, template));
+  return mode === 'emboss' ? 'emboss' : 'deboss';
 }
 
 export function debossOptionsForObject(
@@ -1329,7 +1350,8 @@ export function engravedImagePatchForTemplate(
     artworkRole: 'image_fill',
     colourFieldId,
     fill,
-    engravedDepth: Boolean(options.engravedDepth),
+    engravedDepth: knockoutHasRelief(options),
+    knockoutRelief: options.relief,
     knockoutWhiteThreshold: options.whiteThreshold,
   };
 }
@@ -1615,7 +1637,8 @@ export function seedOrSyncCanvas(
     if (colourFieldId == null || targetFieldId == null) return {};
     const options = mergeKnockoutOptions(template, colourFieldId, imageFieldId ?? targetFieldId);
     return {
-      engravedDepth: Boolean(options.engravedDepth),
+      engravedDepth: knockoutHasRelief(options),
+      knockoutRelief: options.relief,
       knockoutWhiteThreshold: options.whiteThreshold,
     };
   };

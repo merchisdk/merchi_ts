@@ -4,6 +4,7 @@ import {
   bodyColourBounds,
   debossOptionsForObject,
   isFullArtboardFill,
+  engravedReliefForObject,
   knockoutOptionsForRender,
   paintBodyFillTexture,
   regionsForRole,
@@ -12,7 +13,11 @@ import {
 } from './draftTemplates';
 import { renderEngravedTextCanvas } from './engravedEffect';
 import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
-import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
+import {
+  knockoutHasRelief,
+  knockoutOptionsFromObject,
+  renderKnockoutCanvas,
+} from './imageKnockout';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
 
 export interface PrintFrame {
@@ -169,12 +174,16 @@ function drawObject(
   ctx.scale(obj.scaleX || 1, obj.scaleY || 1);
   if (obj.type === 'text') {
     const options = knockoutOptionsFromObject(obj, template);
-    const engraved = Boolean(obj.engravedDepth ?? options.engravedDepth);
+    const engraved = knockoutHasRelief({
+      engravedDepth: obj.engravedDepth ?? options.engravedDepth,
+      relief: options.relief,
+    });
     if (engraved && !hooks?.legacy193TextEngrave) {
       const raster = rasterText(
-        { ...obj, engravedDepth: true },
+        { ...obj, engravedDepth: true, knockoutRelief: options.relief },
         referenceHeight,
         state ? debossOptionsForObject(state, obj) : undefined,
+        engravedReliefForObject(obj, template),
       );
       if (raster) {
         ctx.drawImage(raster, 0, 0, obj.width || 0, obj.height || 0);
