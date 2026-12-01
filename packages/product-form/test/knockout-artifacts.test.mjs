@@ -68,12 +68,55 @@ function loadLogoImage(logoDataUrl) {
   return img;
 }
 
+function pixelLum(r, g, b) {
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
 function cropZoom(source, sx, sy, sw, sh, scale) {
   const out = createCanvas(sw * scale, sh * scale);
   const ctx = out.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = true;
+  if (typeof ctx.imageSmoothingQuality === 'string') {
+    ctx.imageSmoothingQuality = 'high';
+  }
   ctx.drawImage(source, sx, sy, sw, sh, 0, 0, sw * scale, sh * scale);
   return out;
+}
+
+function assertNoDarkDebossOutline(frame, crop, tolerance = 22) {
+  const ctx = frame.getContext('2d');
+  const { x0, y0, w, h } = crop;
+  let darkestInterior = 255;
+  const edgeCandidates = [];
+  for (let y = y0; y < y0 + h; y += 1) {
+    for (let x = x0; x < x0 + w; x += 1) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      if (p[3] < 200) continue;
+      const lum = pixelLum(p[0], p[1], p[2]);
+      const recessLike = p[0] >= 70 && p[0] <= 190 && p[1] < 80 && p[2] < 80;
+      if (!recessLike) continue;
+      let edge = false;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+        const bandLike = n[0] >= 195 && n[1] < 70 && n[2] < 70;
+        const lumGap = Math.abs(pixelLum(n[0], n[1], n[2]) - lum) > 18;
+        if (bandLike || lumGap) edge = true;
+      }
+      if (edge) {
+        edgeCandidates.push({ x, y, lum });
+      } else {
+        darkestInterior = Math.min(darkestInterior, lum);
+      }
+    }
+  }
+  assert.ok(darkestInterior < 250, 'expected recess interior samples');
+  const floor = darkestInterior - tolerance;
+  for (const { x, y, lum } of edgeCandidates) {
+    assert.ok(
+      lum >= floor,
+      `red band edge pixel (${x},${y}) lum ${lum.toFixed(1)} darker than recess floor ${darkestInterior.toFixed(1)} - ${tolerance}`,
+    );
+  }
 }
 
 test('debossed UNITY review renders (white + red band)', async () => {
@@ -154,6 +197,9 @@ test('debossed UNITY review renders (white + red band)', async () => {
       path.join(outDir, `${prefix}-closeup-3x.png`),
       crop.toBuffer('image/png'),
     );
+    if (band === 'red') {
+      assertNoDarkDebossOutline(frame, { x0: 80, y0: 50, w: 780, h: 200 });
+    }
   }
 
   fs.writeFileSync(
