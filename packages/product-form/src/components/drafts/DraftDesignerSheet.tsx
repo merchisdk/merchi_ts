@@ -48,6 +48,7 @@ import {
   editorPolicyForObject,
   designGroupCount,
   detachField,
+  engravedImagePatchForTemplate,
   fitTextBox,
   isBackgroundFill,
   movementLimitForObject,
@@ -836,6 +837,8 @@ export default function DraftDesignerSheet({
   async function addImage(file: File) {
     const src = await readFileAsDataUrl(file);
     const id = createObjectId();
+    const variations = variationsForGroup(formValues, groupIndex);
+    const knockout = template ? engravedImagePatchForTemplate(template, variations) : null;
     const obj: DraftCanvasObject = {
       id,
       type: 'image',
@@ -849,6 +852,7 @@ export default function DraftDesignerSheet({
       src,
       name: file.name || undefined,
       lockAspectRatio: true,
+      ...(knockout || {}),
     };
     const placed = settleAdded(obj);
     const current = stateRef.current;

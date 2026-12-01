@@ -390,6 +390,41 @@ test('resolveArtworkRole honours explicit image_fill bindings', () => {
   }, [{ id: 2, fieldType: FieldType.COLOUR_SELECT }])).toBe('image_fill');
 });
 
+test('resolveArtworkRole prefers image_fill over text_fill on upload fields', () => {
+  expect(resolveArtworkRole({
+    id: 1,
+    fieldType: FieldType.FILE_UPLOAD,
+  }, {
+    customisationMap: {
+      fieldBindings: [
+        { fieldId: 1, role: 'text_fill', targetFieldId: 3 },
+        { fieldId: 1, role: 'image_fill', targetFieldId: 2 },
+      ],
+    },
+  }, [
+    { id: 2, fieldType: FieldType.COLOUR_SELECT },
+    { id: 3, fieldType: FieldType.TEXT_INPUT },
+  ])).toBe('image_fill');
+});
+
+test('resolveArtworkRole keeps both fill bindings on a shared colour field', () => {
+  expect(resolveArtworkRole({
+    id: 2,
+    fieldType: FieldType.COLOUR_SELECT,
+    name: 'Inside color',
+  }, {
+    customisationMap: {
+      fieldBindings: [
+        { fieldId: 2, role: 'image_fill', targetFieldId: 1 },
+        { fieldId: 2, role: 'text_fill', targetFieldId: 3 },
+      ],
+    },
+  }, [
+    { id: 1, fieldType: FieldType.FILE_UPLOAD },
+    { id: 3, fieldType: FieldType.TEXT_INPUT },
+  ])).toBe('text_fill');
+});
+
 test('inferArtworkRole maps colour fields to text or base', () => {
   expect(inferArtworkRole({ fieldType: FieldType.FILE_UPLOAD })).toBe('image');
   expect(inferArtworkRole({ fieldType: FieldType.TEXT_INPUT })).toBe('text');
