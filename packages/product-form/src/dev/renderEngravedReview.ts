@@ -3,7 +3,7 @@ import { seedOrSyncCanvas } from '../utils/draftTemplates';
 import type { DraftCanvasState } from '../utils/types';
 import { renderKnockoutCanvas } from '../utils/imageKnockout';
 import { bodyColourFromDesign, drawPrintTexture, type PrintFrame } from '../utils/printTexture';
-import { FieldType } from '../utils/types';
+import { FieldType, type KnockoutColourMode } from '../utils/types';
 
 export const REVIEW_FIELD_IDS = {
   outside: 419061,
@@ -19,12 +19,15 @@ export const INSIDE_BLUE = '#0066dd';
 export type ReviewBand = 'red' | 'white';
 export type ReviewRelief = 'flat' | 'deboss' | 'emboss';
 
-export function reviewTemplate(relief: ReviewRelief = 'deboss') {
+export function reviewTemplate(
+  relief: ReviewRelief = 'deboss',
+  colourMode?: KnockoutColourMode,
+) {
   const knockout = relief === 'flat'
     ? { engravedDepth: false as const }
     : relief === 'emboss'
-      ? { engravedDepth: true as const, relief: 'emboss' as const }
-      : { engravedDepth: true as const };
+      ? { engravedDepth: true as const, relief: 'emboss' as const, colourMode }
+      : { engravedDepth: true as const, colourMode };
   return {
     width: 1800,
     height: 320,
@@ -57,7 +60,11 @@ export function reviewTemplate(relief: ReviewRelief = 'deboss') {
           knockout: { whiteThreshold: 248, ...knockout },
         },
       ],
-      knockoutDefaults: { engravedDepth: false, whiteThreshold: 248 },
+      knockoutDefaults: {
+        engravedDepth: false,
+        whiteThreshold: 248,
+        colourMode,
+      },
     },
   };
 }
@@ -146,8 +153,9 @@ export function seedReviewCanvas(
   band: ReviewBand,
   logoDataUrl: string,
   relief: ReviewRelief = 'deboss',
+  colourMode?: KnockoutColourMode,
 ) {
-  const template = reviewTemplate(relief);
+  const template = reviewTemplate(relief, colourMode);
   const state = seedOrSyncCanvas(null, template, reviewVariations(band, logoDataUrl));
   return layoutReviewCanvas(state);
 }
@@ -156,8 +164,9 @@ export async function renderReviewDraftPng(
   band: ReviewBand,
   logoDataUrl: string,
   relief: ReviewRelief = 'deboss',
+  colourMode?: KnockoutColourMode,
 ): Promise<Buffer> {
-  const state = seedReviewCanvas(band, logoDataUrl, relief);
+  const state = seedReviewCanvas(band, logoDataUrl, relief, colourMode);
   const { canvasPreview } = await exportDraftPngs(state, [], [], { renderKnockoutCanvas });
   const base64 = canvasPreview.replace(/^data:image\/png;base64,/, '');
   return Buffer.from(base64, 'base64');
@@ -174,9 +183,10 @@ export function renderReviewPrintTexture(
   },
   images: Map<string, unknown>,
   relief: ReviewRelief = 'deboss',
+  colourMode?: KnockoutColourMode,
 ): void {
-  const template = reviewTemplate(relief);
-  const state = seedReviewCanvas(band, logoDataUrl, relief);
+  const template = reviewTemplate(relief, colourMode);
+  const state = seedReviewCanvas(band, logoDataUrl, relief, colourMode);
   const area = reviewPrintFrame(template);
   const destHeight = canvas.height;
   const destWidth = canvas.width;
