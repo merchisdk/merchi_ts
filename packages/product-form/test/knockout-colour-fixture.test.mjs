@@ -81,6 +81,7 @@ test('Merchi fixture mask: recessed disc, surface strokes, edge grooves', async 
     buildColourAwareKnockoutMaskAlphas,
     buildKnockoutMaskAlphas,
     buildKnockoutMaskAlphasLegacy,
+    grooveAlphasAtDiscSilhouette,
     DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   } = loadColourBundle();
 
@@ -114,6 +115,9 @@ test('Merchi fixture mask: recessed disc, surface strokes, edge grooves', async 
     }
   }
   assert.ok(groovePixels >= 400, 'expected groove ring alphas between 1 and 254');
+
+  const silhouetteGroove = grooveAlphasAtDiscSilhouette(source, { colourMode: 'auto' });
+  assert.equal(silhouetteGroove, 0, 'no groove pass on disc outer boundary');
 
   assert.ok(legacy[STROKES.blue.y * size + STROKES.blue.x] >= 240, 'legacy union recesses blue stroke');
 });

@@ -357,6 +357,7 @@ function maskCanvasFrom(alphas: Uint8ClampedArray, w: number, h: number): HTMLCa
   return canvas;
 }
 
+/** Groove seeds: island labels only, where a covered neighbour differs (not art silhouette). */
 function islandEdgeMask(
   label: Int16Array,
   cover: Uint8ClampedArray,
@@ -365,34 +366,77 @@ function islandEdgeMask(
   ground = -1,
 ): Float32Array {
   const edge = new Float32Array(w * h);
-  const islandGroove = (l: number) => ground < 0 || l !== ground;
-  for (let y = 0; y < h; y += 1) {
-    for (let x = 0; x < w; x += 1) {
+  const neighbourOffsets = [
+    [-1, 0], [1, 0], [0, -1], [0, 1],
+    [-1, -1], [1, -1], [-1, 1], [1, 1],
+  ];
+  for (let y = 1; y < h - 1; y += 1) {
+    for (let x = 1; x < w - 1; x += 1) {
       const p = y * w + x;
       if (!cover[p]) continue;
       const l = label[p];
-      const neighbours: number[] = [];
-      if (x > 0) neighbours.push(p - 1);
-      if (x < w - 1) neighbours.push(p + 1);
-      if (y > 0) neighbours.push(p - w);
-      if (y < h - 1) neighbours.push(p + w);
-      let hit = x === 0 || x === w - 1 || y === 0 || y === h - 1;
-      if (!hit) {
-        for (const np of neighbours) {
-          if (!cover[np]) {
-            if (islandGroove(l)) hit = true;
-          } else if (label[np] !== l) {
-            hit = true;
-          }
-          if (hit) break;
+      if (ground >= 0 && l === ground) continue;
+      for (const [dx, dy] of neighbourOffsets) {
+        const np = (y + dy) * w + (x + dx);
+        if (!cover[np]) continue;
+        if (label[np] !== l) {
+          edge[p] = 1;
+          break;
         }
-      } else if (islandGroove(l)) {
-        hit = true;
       }
-      if (hit) edge[p] = 1;
     }
   }
   return edge;
+}
+
+function grooveIslandClip(
+  gr: Float32Array,
+  label: Int16Array,
+  ground: number,
+): void {
+  if (ground < 0) return;
+  for (let p = 0; p < gr.length; p += 1) {
+    if (label[p] === ground) gr[p] = 0;
+  }
+}
+
+function buildIslandGrooveAlphas(
+  analysis: ColourKnockoutAnalysis,
+  grooveScale = 1,
+): Float32Array {
+  const { w, h, label, cover, covF, ground } = analysis;
+  const rr = Math.max(1, Math.round((Math.max(w, h) / LOGO_REFERENCE_PX) * grooveScale));
+  const edge = islandEdgeMask(label, cover, w, h, ground);
+  const gr = dilateSoft(edge, w, h, rr);
+  grooveIslandClip(gr, label, ground);
+  for (let p = 0; p < w * h; p += 1) gr[p] *= covF[p];
+  return gr;
+}
+
+/** @internal exported for fixture tests */
+export function grooveAlphasAtDiscSilhouette(
+  source: KnockoutMaskSource,
+  options?: ColourKnockoutMaskOptions,
+): number {
+  const analysis = analyseColourKnockout(source, options);
+  if (!analysis || analysis.ground < 0) return -1;
+  const gr = buildIslandGrooveAlphas(analysis);
+  const { presence, label, ground, w, h } = analysis;
+  let max = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const p = y * w + x;
+      if (!presence[p] || label[p] !== ground) continue;
+      const touchesExterior = (
+        (x === 0 || !presence[p - 1])
+        || (x === w - 1 || !presence[p + 1])
+        || (y === 0 || !presence[p - w])
+        || (y === h - 1 || !presence[p + w])
+      );
+      if (touchesExterior) max = Math.max(max, gr[p]);
+    }
+  }
+  return max;
 }
 
 interface ColourKnockoutAnalysis {
@@ -402,6 +446,7 @@ interface ColourKnockoutAnalysis {
   label: Int16Array;
   mem: Float32Array[];
   cover: Uint8ClampedArray;
+  presence: Uint8ClampedArray;
   covF: Float32Array;
   ground: number;
   mode: 'legacy' | 'ground-islands-outline' | 'outline';
@@ -451,7 +496,7 @@ function analyseColourKnockout(
     : 'outline';
 
   return {
-    w, h, clusters, label, mem, cover, covF, ground, mode,
+    w, h, clusters, label, mem, cover, presence, covF, ground, mode,
   };
 }
 
@@ -492,8 +537,6 @@ export function buildColourAwareKnockoutMaskAlphas(
   const legacy = buildKnockoutMaskAlphasLegacy(source, options?.whiteThreshold);
   const composite = new Uint8ClampedArray(w * h);
 
-  const rr = Math.max(1, Math.round(Math.max(w, h) / LOGO_REFERENCE_PX));
-
   if (mode === 'ground-islands-outline' && ground >= 0) {
     for (let p = 0; p < w * h; p += 1) {
       if (!cover[p]) {
@@ -502,21 +545,19 @@ export function buildColourAwareKnockoutMaskAlphas(
       }
       composite[p] = clampByte(mem[ground][p] * covF[p] * 255);
     }
-    const edge = islandEdgeMask(label, cover, w, h, ground);
-    const gr = dilateSoft(edge, w, h, rr);
+    const gr = buildIslandGrooveAlphas(analysis);
     for (let p = 0; p < w * h; p += 1) {
       if (gr[p] > 0) {
-        composite[p] = Math.max(composite[p], clampByte(gr[p] * covF[p] * 255));
+        composite[p] = Math.max(composite[p], clampByte(gr[p] * 255));
       }
     }
     return composite;
   }
 
   composite.set(legacy);
-  const edge = islandEdgeMask(label, cover, w, h, -1);
-  const gr = dilateSoft(edge, w, h, rr);
+  const gr = buildIslandGrooveAlphas({ ...analysis, ground: -1 });
   for (let p = 0; p < w * h; p += 1) {
-    if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * covF[p] * 200));
+    if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * 200));
   }
   return composite;
 }
@@ -555,8 +596,6 @@ export function renderColourAwareKnockoutCanvas(
   const octx = out.getContext('2d');
   if (!octx) return null;
 
-  const rr = Math.max(1, Math.round(Math.max(w, h) / LOGO_REFERENCE_PX));
-
   const pass = (alphas: Uint8ClampedArray, darkenFactor: number) => {
     const layer = document.createElement('canvas');
     layer.width = w;
@@ -572,18 +611,12 @@ export function renderColourAwareKnockoutCanvas(
     for (let p = 0; p < w * h; p += 1) groundA[p] = mem[ground][p] * covF[p];
     pass(toBytes(groundA), DEBOSS_BASE_DARKEN);
 
-    const edge = islandEdgeMask(label, cover, w, h, ground);
-    const gr = dilateSoft(edge, w, h, rr);
-    for (let p = 0; p < w * h; p += 1) gr[p] *= covF[p];
-    pass(toBytes(gr), DEBOSS_GROOVE_DARKEN);
+    pass(toBytes(buildIslandGrooveAlphas(analysis)), DEBOSS_GROOVE_DARKEN);
     return out;
   }
 
   pass(cover, DEBOSS_BASE_DARKEN);
-  const edge = islandEdgeMask(label, cover, w, h, ground);
-  const gr = dilateSoft(edge, w, h, rr);
-  for (let p = 0; p < w * h; p += 1) gr[p] *= covF[p];
-  pass(toBytes(gr), OUTLINE_GROOVE_DARKEN);
+  pass(toBytes(buildIslandGrooveAlphas(analysis)), OUTLINE_GROOVE_DARKEN);
   return out;
 }
 
