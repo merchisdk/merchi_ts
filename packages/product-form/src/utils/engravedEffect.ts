@@ -15,12 +15,12 @@ export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
   const ref = Math.max(24, referenceSize);
   const band = ref / 600;
   return {
-    blur: Math.max(2.5, 8 * band),
-    shadowOffset: Math.max(2, 4.5 * band),
-    highlightOffset: Math.max(1.5, 3 * band),
-    edgeSoftness: Math.max(1.2, 5 * band),
-    shadowOpacity: 0.5,
-    highlightOpacity: 0.38,
+    blur: Math.max(3, 10 * band),
+    shadowOffset: Math.max(2.5, 5.5 * band),
+    highlightOffset: Math.max(2, 3.5 * band),
+    edgeSoftness: Math.max(1.5, 6 * band),
+    shadowOpacity: 0.58,
+    highlightOpacity: 0.45,
   };
 }
 
