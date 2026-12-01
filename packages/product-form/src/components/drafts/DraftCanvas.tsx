@@ -17,6 +17,7 @@ import {
   unclipTextBox,
   usesImageKnockout,
 } from '../../utils/draftTemplates';
+import { renderEngravedTextCanvas } from '../../utils/engravedEffect';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from '../../utils/imageKnockout';
 import { useHtmlImage } from './useHtmlImage';
 
@@ -108,6 +109,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
       obj.height,
       obj.fill || '#111111',
       knockoutOptionsFromObject(obj, template),
+      Number(template?.height),
     );
   }, [image, obj, template]);
   const shownImage = knockout || image;
@@ -186,6 +188,77 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     />
   );
 });
+
+function EngravedTextRaster({
+  obj,
+  referenceSize,
+  listening,
+  onSelect,
+  onChange,
+  dragBoundFunc,
+  allowRotation,
+  allowScale,
+}: {
+  obj: DraftCanvasObject;
+  referenceSize?: number;
+  listening: boolean;
+  onSelect: () => void;
+  onChange: (patch: Partial<DraftCanvasObject>) => void;
+  dragBoundFunc?: (pos: { x: number; y: number }) => { x: number; y: number };
+  allowRotation?: boolean;
+  allowScale?: boolean;
+}) {
+  const raster = useMemo(
+    () => renderEngravedTextCanvas(obj, referenceSize),
+    [referenceSize, obj.align, obj.engravedDepth, obj.fill, obj.fontFamily, obj.fontSize, obj.height, obj.text, obj.width],
+  );
+  if (!raster) return null;
+  return (
+    <KonvaImage
+      id={obj.id}
+      image={raster}
+      x={obj.x}
+      y={obj.y}
+      width={obj.width}
+      height={obj.height}
+      rotation={obj.rotation}
+      scaleX={obj.scaleX}
+      scaleY={obj.scaleY}
+      draggable={listening}
+      dragBoundFunc={dragBoundFunc}
+      listening={listening}
+      onClick={onSelect}
+      onTap={onSelect}
+      onDragEnd={(e) => onChange({ x: e.target.x(), y: e.target.y() })}
+      onTransformEnd={(e) => {
+        const node = e.target;
+        if (!allowRotation) node.rotation(obj.rotation || 0);
+        if (!allowScale) {
+          node.scaleX(obj.scaleX || 1);
+          node.scaleY(obj.scaleY || 1);
+          node.width(obj.width);
+          node.height(obj.height);
+        }
+        const sx = node.scaleX();
+        const sy = node.scaleY();
+        const placement = {
+          x: node.x(),
+          y: node.y(),
+          rotation: allowRotation ? node.rotation() : obj.rotation,
+        };
+        onChange(!allowScale
+          ? placement
+          : {
+            ...placement,
+            width: Math.max(16, node.width()),
+            height: Math.max(16, node.height()),
+            scaleX: sx,
+            scaleY: sy,
+          });
+      }}
+    />
+  );
+}
 
 /** Caret index in the text, from a point in the text box's own coordinates. */
 function caretIndexForPointer(
@@ -627,6 +700,39 @@ function DraftCanvas({
                 const fixedSize = obj.merchiFieldId != null
                   && (fixedSizeFieldIds || []).some((id) => Number(id) === Number(obj.merchiFieldId));
                 const shown = fontEpoch > 0 && !fixedSize ? unclipTextBox(obj) : obj;
+                const engraved = Boolean(obj.engravedDepth);
+                const editing = obj.id === editingTextId;
+                if (engraved && !editing) {
+                  return (
+                    <EngravedTextRaster
+                      key={obj.id}
+                      obj={shown}
+                      referenceSize={Number(template?.height) || state.height}
+                      listening={!pinching}
+                      allowRotation={transformPolicy?.allowRotation !== false}
+                      allowScale={transformPolicy?.allowScale !== false}
+                      dragBoundFunc={common.dragBoundFunc}
+                      onSelect={() => onSelect(obj.id)}
+                      onChange={(patch) => {
+                        const limit = movementLimitForObject(template, obj);
+                        const shrink = 'scaleX' in patch || 'width' in patch;
+                        const confined = !limit
+                          ? null
+                          : shrink
+                            ? confineToRegion({ ...obj, ...patch }, limit)
+                            : { ...obj, ...patch, ...clampOrigin({ ...obj, ...patch }, limit) };
+                        patchObject(obj.id, confined
+                          ? {
+                            ...patch,
+                            x: confined.x,
+                            y: confined.y,
+                            ...(shrink ? { scaleX: confined.scaleX, scaleY: confined.scaleY } : {}),
+                          }
+                          : patch);
+                      }}
+                    />
+                  );
+                }
                 return (
                   <Text
                     key={obj.id}
@@ -636,7 +742,7 @@ function DraftCanvas({
                     width={shown.width}
                     height={shown.height}
                     {...draftTextStyle(obj)}
-                    opacity={obj.id === editingTextId ? 0 : 1}
+                    opacity={editing ? 0 : 1}
                   />
                 );
               }

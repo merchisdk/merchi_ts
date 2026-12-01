@@ -7,6 +7,7 @@ import {
   regionsForRole,
   variationCanvasContent,
 } from './draftTemplates';
+import { renderEngravedTextCanvas } from './engravedEffect';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
 import { usesImageKnockout } from './draftTemplates';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
@@ -132,8 +133,9 @@ export function   drawPrintTexture(
   ctx.save();
   ctx.scale(destWidth / Math.max(area.width, 1), destHeight / Math.max(area.height, 1));
   ctx.translate(-area.x, -area.y);
+  const referenceHeight = Number(state?.height) || area.height;
   for (const obj of printObjects(state)) {
-    drawObject(ctx, obj, images, options?.template);
+    drawObject(ctx, obj, images, options?.template, referenceHeight);
   }
   ctx.restore();
 }
@@ -143,20 +145,42 @@ function drawObject(
   obj: DraftCanvasObject,
   images: Map<string, unknown>,
   template?: any,
+  referenceHeight = DEFAULT_ARTBOARD.height,
 ): void {
   ctx.save();
   ctx.translate(obj.x || 0, obj.y || 0);
   ctx.rotate(((obj.rotation || 0) * Math.PI) / 180);
   ctx.scale(obj.scaleX || 1, obj.scaleY || 1);
   if (obj.type === 'text') {
-    const size = obj.fontSize || 48;
-    const align = obj.align === 'center' || obj.align === 'right' ? obj.align : 'left';
-    ctx.font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
-    ctx.fillStyle = obj.fill || '#111111';
-    ctx.textAlign = align;
-    ctx.textBaseline = 'middle';
-    const x = align === 'center' ? (obj.width || 0) / 2 : align === 'right' ? (obj.width || 0) : 0;
-    ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+    const options = knockoutOptionsFromObject(obj, template);
+    const engraved = Boolean(obj.engravedDepth ?? options.engravedDepth);
+    if (engraved) {
+      const raster = renderEngravedTextCanvas(
+        { ...obj, engravedDepth: true },
+        referenceHeight,
+      );
+      if (raster) {
+        ctx.drawImage(raster, 0, 0, obj.width || 0, obj.height || 0);
+      } else {
+        const size = obj.fontSize || 48;
+        const align = obj.align === 'center' || obj.align === 'right' ? obj.align : 'left';
+        ctx.font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
+        ctx.fillStyle = obj.fill || '#111111';
+        ctx.textAlign = align;
+        ctx.textBaseline = 'middle';
+        const x = align === 'center' ? (obj.width || 0) / 2 : align === 'right' ? (obj.width || 0) : 0;
+        ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+      }
+    } else {
+      const size = obj.fontSize || 48;
+      const align = obj.align === 'center' || obj.align === 'right' ? obj.align : 'left';
+      ctx.font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
+      ctx.fillStyle = obj.fill || '#111111';
+      ctx.textAlign = align;
+      ctx.textBaseline = 'middle';
+      const x = align === 'center' ? (obj.width || 0) / 2 : align === 'right' ? (obj.width || 0) : 0;
+      ctx.fillText(obj.text || '', x, (obj.height || size) / 2);
+    }
   } else if (obj.type === 'image' && obj.src && images.has(obj.src)) {
     const source = images.get(obj.src);
     if (usesImageKnockout(obj)) {
@@ -166,6 +190,7 @@ function drawObject(
         obj.height || 0,
         obj.fill || '#111111',
         knockoutOptionsFromObject(obj, template),
+        referenceHeight,
       );
       if (knockout) {
         ctx.drawImage(knockout, 0, 0, obj.width || 0, obj.height || 0);

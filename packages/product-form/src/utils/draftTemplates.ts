@@ -10,7 +10,7 @@ import {
   DraftKnockoutOptions,
   FieldType,
 } from './types';
-import { DEFAULT_KNOCKOUT_WHITE_THRESHOLD } from './imageKnockout';
+import { DEFAULT_KNOCKOUT_WHITE_THRESHOLD, knockoutBindingForFields } from './imageKnockout';
 import { DEFAULT_DRAFT_FONT, cssFontFamily } from './draftFonts';
 import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
@@ -1145,7 +1145,8 @@ export function inferTextTargetFieldId(
 
 export function mergeKnockoutOptions(
   template: any,
-  ...fieldIds: number[]
+  colourFieldId?: number,
+  targetFieldId?: number,
 ): DraftKnockoutOptions {
   const defaults = template?.customisationMap?.knockoutDefaults || {};
   const merged: DraftKnockoutOptions = {
@@ -1154,15 +1155,13 @@ export function mergeKnockoutOptions(
       : DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
     engravedDepth: Boolean(defaults.engravedDepth),
   };
-  for (const fieldId of fieldIds) {
-    const binding = bindingForField(fieldBindingsFrom(template), fieldId);
-    if (!binding?.knockout) continue;
-    if (Number.isFinite(Number(binding.knockout.whiteThreshold))) {
-      merged.whiteThreshold = Number(binding.knockout.whiteThreshold);
-    }
-    if (typeof binding.knockout.engravedDepth === 'boolean') {
-      merged.engravedDepth = binding.knockout.engravedDepth;
-    }
+  const binding = knockoutBindingForFields(template, colourFieldId, targetFieldId);
+  if (!binding?.knockout) return merged;
+  if (Number.isFinite(Number(binding.knockout.whiteThreshold))) {
+    merged.whiteThreshold = Number(binding.knockout.whiteThreshold);
+  }
+  if (typeof binding.knockout.engravedDepth === 'boolean') {
+    merged.engravedDepth = binding.knockout.engravedDepth;
   }
   return merged;
 }

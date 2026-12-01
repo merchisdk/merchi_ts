@@ -1,4 +1,10 @@
-import type { DraftKnockoutOptions } from './types';
+import type { DraftCanvasObject, DraftFieldBinding, DraftKnockoutOptions } from './types';
+import {
+  applyEngravedFillFromMask,
+  engravedMetricsForSize,
+  renderEngravedTextCanvas,
+} from './engravedEffect';
+export { renderEngravedTextCanvas };
 
 export const DEFAULT_KNOCKOUT_WHITE_THRESHOLD = 248;
 
@@ -93,6 +99,7 @@ export function renderKnockoutCanvas(
   height: number,
   fill: string,
   options?: DraftKnockoutOptions,
+  referenceSize?: number,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const sampleWidth = Math.max(1, Math.round(width));
@@ -115,31 +122,81 @@ export function renderKnockoutCanvas(
   output.height = sampleHeight;
   const ctx = output.getContext('2d');
   if (!ctx) return null;
-  ctx.fillStyle = fill || '#111111';
-  ctx.fillRect(0, 0, sampleWidth, sampleHeight);
   if (options?.engravedDepth) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.filter = 'blur(1px)';
-    ctx.drawImage(mask, 1, 1, sampleWidth, sampleHeight);
-    ctx.restore();
+    const metrics = engravedMetricsForSize(
+      referenceSize ?? Math.max(sampleWidth, sampleHeight),
+    );
+    applyEngravedFillFromMask(
+      ctx,
+      mask,
+      sampleWidth,
+      sampleHeight,
+      fill || '#111111',
+      metrics,
+    );
+  } else {
+    ctx.fillStyle = fill || '#111111';
+    ctx.fillRect(0, 0, sampleWidth, sampleHeight);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(mask, 0, 0, sampleWidth, sampleHeight);
+    ctx.globalCompositeOperation = 'source-over';
   }
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, 0, 0, sampleWidth, sampleHeight);
-  ctx.globalCompositeOperation = 'source-over';
   return output;
 }
 
+function templateFieldBindings(template: any): DraftFieldBinding[] {
+  const raw = template?.customisationMap?.fieldBindings;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item) => item && item.fieldId != null);
+}
+
+export function knockoutBindingForFields(
+  template: any,
+  colourFieldId?: number,
+  targetFieldId?: number,
+): DraftFieldBinding | undefined {
+  const bindings = templateFieldBindings(template).filter((item) => item.knockout);
+  if (targetFieldId != null) {
+    const forward = bindings.find((item) => (
+      Number(item.targetFieldId) === Number(targetFieldId)
+      && (colourFieldId == null || Number(item.fieldId) === Number(colourFieldId))
+    ));
+    if (forward) return forward;
+    const uploadSide = bindings.find((item) => (
+      item.role === 'image_fill'
+      && Number(item.fieldId) === Number(targetFieldId)
+      && (colourFieldId == null || Number(item.targetFieldId) === Number(colourFieldId))
+    ));
+    if (uploadSide) return uploadSide;
+    const textFill = bindings.find((item) => (
+      item.role === 'text_fill'
+      && Number(item.targetFieldId) === Number(targetFieldId)
+      && (colourFieldId == null || Number(item.fieldId) === Number(colourFieldId))
+    ));
+    if (textFill) return textFill;
+  }
+  if (colourFieldId != null) {
+    return bindings.find((item) => Number(item.fieldId) === Number(colourFieldId));
+  }
+  return undefined;
+}
+
 export function knockoutOptionsFromObject(
-  obj: { knockoutWhiteThreshold?: number; engravedDepth?: boolean },
+  obj: Pick<DraftCanvasObject, 'knockoutWhiteThreshold' | 'engravedDepth' | 'merchiFieldId' | 'colourFieldId'>,
   template?: any,
 ): DraftKnockoutOptions {
   const defaults = template?.customisationMap?.knockoutDefaults || {};
+  const fromBinding = template
+    ? knockoutBindingForFields(template, obj.colourFieldId, obj.merchiFieldId)?.knockout
+    : undefined;
   return {
     whiteThreshold: obj.knockoutWhiteThreshold
+      ?? fromBinding?.whiteThreshold
       ?? defaults.whiteThreshold
       ?? DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
-    engravedDepth: obj.engravedDepth ?? defaults.engravedDepth ?? false,
+    engravedDepth: obj.engravedDepth
+      ?? fromBinding?.engravedDepth
+      ?? defaults.engravedDepth
+      ?? false,
   };
 }
