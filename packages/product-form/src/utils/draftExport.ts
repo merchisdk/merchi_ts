@@ -7,8 +7,16 @@ import {
   usesImageKnockout,
 } from './draftTemplates';
 import { renderEngravedTextCanvas } from './engravedEffect';
+import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
 import { DraftCanvasObject, DraftCanvasState } from './types';
+
+export interface DraftExportHooks {
+  renderKnockoutCanvas?: typeof renderKnockoutCanvas;
+  renderEngravedTextCanvas?: typeof renderEngravedTextCanvas;
+  /** Use the 1.19.93 outer text shadow instead of recessed raster text. */
+  legacy193TextEngrave?: boolean;
+}
 
 function resolveFileUrl(url: string, apiUrl?: string): string {
   if (!url) return '';
@@ -133,7 +141,10 @@ export async function exportDraftPngs(
   state: DraftCanvasState,
   templateSources: string[],
   fixedSizeFieldIds: number[],
+  hooks?: DraftExportHooks,
 ): Promise<{ draft: string; canvasPreview: string }> {
+  const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
+  const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
   const fonts = state.objects
     .filter((obj) => obj.type === 'text')
     .map((obj) => obj.fontFamily || DEFAULT_DRAFT_FONT);
@@ -179,20 +190,24 @@ export async function exportDraftPngs(
           ? new Konva.Image({ ...geometry, image: pattern, globalCompositeOperation })
           : new Konva.Rect({ ...geometry, fill: obj.fill || '#cccccc', globalCompositeOperation }));
       } else if (obj.type === 'text') {
-        if (obj.engravedDepth) {
-          const raster = renderEngravedTextCanvas(shown, height);
+        if (obj.engravedDepth && !hooks?.legacy193TextEngrave) {
+          const raster = rasterText(shown, height);
           if (raster) {
             artwork.add(new Konva.Image({ ...geometry, image: raster }));
           } else {
             artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
           }
         } else {
-          artwork.add(new Konva.Text({ ...geometry, ...draftTextStyle(obj) }));
+          artwork.add(new Konva.Text({
+            ...geometry,
+            ...draftTextStyle(obj),
+            ...(obj.engravedDepth && hooks?.legacy193TextEngrave ? LEGACY_193_TEXT_SHADOW : {}),
+          }));
         }
       } else if (image) {
         let drawn: HTMLImageElement | HTMLCanvasElement | null = image;
         if (usesImageKnockout(obj)) {
-          drawn = renderKnockoutCanvas(
+          drawn = knock(
             image,
             width,
             height,
