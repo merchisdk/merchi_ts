@@ -53,7 +53,7 @@ function TurnaroundOption({
   considerBusinessHours,
   shippingTimeIncluded,
 }: TurnaroundOptionProps) {
-  const { hookForm, getQuote } = useMerchiFormContext();
+  const { hookForm, getQuote, hideCost } = useMerchiFormContext();
   const { register, watch } = hookForm;
   const { selectedOptions = [] } = variation;
   const { available = true, isVisible = true, value, optionId } = option;
@@ -117,8 +117,8 @@ function TurnaroundOption({
             </div>
           </div>
         </TooltipElement>
-        {optionCost && (
-          <small className="turnaround-option-cost">
+        {!hideCost && optionCost && (
+          <small className="merchi-embed-form_option-cost-detail">
             {optionCost}
           </small>
         )}
@@ -147,8 +147,8 @@ function VariationTurnaroundTime({
   return (
     <div className="merchi-turnaround-time-container">
       <VariationLabel
-        variationClassName="merchi-turnaround-time"
-        forceHideCost={true}
+        name={name}
+        variationClassName="merchi-embed-form_input-turnaround"
         variation={variation}
       />
       <div className="turnaround-options-grid">
@@ -291,14 +291,6 @@ function VariationTurnaroundTime({
         .turnaround-option-selected .turnaround-option-days {
           background: rgba(48, 61, 191, 0.1);
           color: #303dbf;
-        }
-        
-        .turnaround-option-cost {
-          display: block;
-          margin-top: 4px;
-          font-size: 0.75rem;
-          color: #6c757d;
-          text-align: center;
         }
         
         @keyframes fadeInOpacity {
