@@ -362,21 +362,34 @@ function islandEdgeMask(
   cover: Uint8ClampedArray,
   w: number,
   h: number,
+  ground = -1,
 ): Float32Array {
   const edge = new Float32Array(w * h);
-  for (let y = 1; y < h - 1; y += 1) {
-    for (let x = 1; x < w - 1; x += 1) {
+  const islandGroove = (l: number) => ground < 0 || l !== ground;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
       const p = y * w + x;
       if (!cover[p]) continue;
       const l = label[p];
-      if (
-        (cover[p - 1] && label[p - 1] !== l)
-        || (cover[p + 1] && label[p + 1] !== l)
-        || (cover[p - w] && label[p - w] !== l)
-        || (cover[p + w] && label[p + w] !== l)
-      ) {
-        edge[p] = 1;
+      const neighbours: number[] = [];
+      if (x > 0) neighbours.push(p - 1);
+      if (x < w - 1) neighbours.push(p + 1);
+      if (y > 0) neighbours.push(p - w);
+      if (y < h - 1) neighbours.push(p + w);
+      let hit = x === 0 || x === w - 1 || y === 0 || y === h - 1;
+      if (!hit) {
+        for (const np of neighbours) {
+          if (!cover[np]) {
+            if (islandGroove(l)) hit = true;
+          } else if (label[np] !== l) {
+            hit = true;
+          }
+          if (hit) break;
+        }
+      } else if (islandGroove(l)) {
+        hit = true;
       }
+      if (hit) edge[p] = 1;
     }
   }
   return edge;
@@ -489,7 +502,7 @@ export function buildColourAwareKnockoutMaskAlphas(
       }
       composite[p] = clampByte(mem[ground][p] * covF[p] * 255);
     }
-    const edge = islandEdgeMask(label, cover, w, h);
+    const edge = islandEdgeMask(label, cover, w, h, ground);
     const gr = dilateSoft(edge, w, h, rr);
     for (let p = 0; p < w * h; p += 1) {
       if (gr[p] > 0) {
@@ -500,7 +513,7 @@ export function buildColourAwareKnockoutMaskAlphas(
   }
 
   composite.set(legacy);
-  const edge = islandEdgeMask(label, cover, w, h);
+  const edge = islandEdgeMask(label, cover, w, h, -1);
   const gr = dilateSoft(edge, w, h, rr);
   for (let p = 0; p < w * h; p += 1) {
     if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * covF[p] * 200));
@@ -559,7 +572,7 @@ export function renderColourAwareKnockoutCanvas(
     for (let p = 0; p < w * h; p += 1) groundA[p] = mem[ground][p] * covF[p];
     pass(toBytes(groundA), DEBOSS_BASE_DARKEN);
 
-    const edge = islandEdgeMask(label, cover, w, h);
+    const edge = islandEdgeMask(label, cover, w, h, ground);
     const gr = dilateSoft(edge, w, h, rr);
     for (let p = 0; p < w * h; p += 1) gr[p] *= covF[p];
     pass(toBytes(gr), DEBOSS_GROOVE_DARKEN);
@@ -567,7 +580,7 @@ export function renderColourAwareKnockoutCanvas(
   }
 
   pass(cover, DEBOSS_BASE_DARKEN);
-  const edge = islandEdgeMask(label, cover, w, h);
+  const edge = islandEdgeMask(label, cover, w, h, ground);
   const gr = dilateSoft(edge, w, h, rr);
   for (let p = 0; p < w * h; p += 1) gr[p] *= covF[p];
   pass(toBytes(gr), OUTLINE_GROOVE_DARKEN);
