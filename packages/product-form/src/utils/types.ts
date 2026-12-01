@@ -54,11 +54,17 @@ export type DraftArtworkRole =
   | 'image_fill'
   | 'body_colour_fill';
 
+export type DraftKnockoutRelief = 'deboss' | 'emboss';
+
+export type KnockoutReliefMode = 'flat' | DraftKnockoutRelief;
+
 export interface DraftKnockoutOptions {
   /** JPG or solid backgrounds: channels at or above this value are treated as transparent (0-255). */
   whiteThreshold?: number;
   /** Subtle inner shading on knockout edges for engraved text and logos. Default false. */
   engravedDepth?: boolean;
+  /** Recessed (deboss) or raised (emboss) relief. When set, depth shading is enabled. */
+  relief?: DraftKnockoutRelief;
   /** Visible band colour under the artwork when engravedDepth is on. */
   bandColour?: string;
   insideColourHint?: string;
@@ -114,6 +120,7 @@ export interface DraftCanvasObject {
   name?: string;
   /** When artworkRole is image_fill, fill is the engraved colour (usually from a linked colour field). */
   engravedDepth?: boolean;
+  knockoutRelief?: DraftKnockoutRelief;
   knockoutWhiteThreshold?: number;
 }
 

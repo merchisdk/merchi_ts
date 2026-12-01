@@ -1,11 +1,25 @@
 import {
   bandLuminance,
   debossShadingForBand,
+  embossShadingForBand,
   engravedMetricsForSize,
   parseCssHexColour,
+  embossFaceColour,
+  embossSurfaceOptions,
+  raisedColour,
+  recessColour,
   shadeCssColour,
 } from './engravedEffect';
-import { knockoutBindingForFields } from './imageKnockout';
+import { knockoutBindingForFields, resolveKnockoutRelief } from './imageKnockout';
+
+test('resolveKnockoutRelief back-compat and relief', () => {
+  expect(resolveKnockoutRelief({ engravedDepth: true })).toBe('deboss');
+  expect(resolveKnockoutRelief({ engravedDepth: false })).toBe('flat');
+  expect(resolveKnockoutRelief({ engravedDepth: false, relief: 'emboss' })).toBe('emboss');
+  expect(resolveKnockoutRelief({ relief: 'deboss' })).toBe('deboss');
+  expect(resolveKnockoutRelief(undefined)).toBe('flat');
+  expect(resolveKnockoutRelief({})).toBe('flat');
+});
 
 test('engravedMetricsForSize grows with band height', () => {
   const small = engravedMetricsForSize(120);
@@ -18,6 +32,35 @@ test('engravedMetricsForSize grows with band height', () => {
 test('shadeCssColour darkens hex colours', () => {
   expect(parseCssHexColour('#0066cc')).toEqual({ r: 0, g: 102, b: 204 });
   expect(shadeCssColour('#0066cc', -0.2)).toBe('#0052a3');
+});
+
+test('raisedColour lightens band like recessColour darkens', () => {
+  const band = '#cc0000';
+  expect(parseCssHexColour(recessColour({ bandColour: band }))!.r).toBeLessThan(204);
+  expect(parseCssHexColour(raisedColour({ bandColour: band }))!.r).toBeGreaterThan(204);
+});
+
+test('embossShadingForBand uses lighter drop shadow alpha on white bands', () => {
+  const white = embossShadingForBand(bandLuminance('#ffffff'));
+  const red = embossShadingForBand(bandLuminance('#cc0000'));
+  expect(white.lightBand).toBe(true);
+  expect(red.lightBand).toBe(false);
+  expect(white.dropShadowAlpha).toBeLessThan(red.dropShadowAlpha);
+});
+
+test('embossFaceColour lifts saturated red without inside tint', () => {
+  expect(embossFaceColour('#cc0000').toLowerCase()).toBe('#d61414');
+  expect(embossFaceColour('#ffffff')).toBe('#ffffff');
+});
+
+test('embossSurfaceOptions strips inside colour hint', () => {
+  const opts = embossSurfaceOptions({
+    bandColour: '#cc0000',
+    insideColourHint: '#0066dd',
+    insideBlend: 0.16,
+  });
+  expect(opts.insideColourHint).toBeUndefined();
+  expect(opts.insideBlend).toBe(0);
 });
 
 test('debossShadingForBand softens shadow on dark bands', () => {

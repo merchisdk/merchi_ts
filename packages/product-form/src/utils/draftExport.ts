@@ -1,6 +1,7 @@
 import { cssFontFamily, DEFAULT_DRAFT_FONT, loadDraftFonts } from './draftFonts';
 import {
   debossOptionsForObject,
+  engravedReliefForObject,
   isBackgroundFill,
   isFullArtboardFill,
   knockoutOptionsForRender,
@@ -193,7 +194,12 @@ export async function exportDraftPngs(
           : new Konva.Rect({ ...geometry, fill: obj.fill || '#cccccc', globalCompositeOperation }));
       } else if (obj.type === 'text') {
         if (obj.engravedDepth && !hooks?.legacy193TextEngrave) {
-          const raster = rasterText(shown, height, debossOptionsForObject(state, shown));
+          const raster = rasterText(
+            shown,
+            height,
+            debossOptionsForObject(state, shown),
+            engravedReliefForObject(shown),
+          );
           if (raster) {
             artwork.add(new Konva.Image({ ...geometry, image: raster }));
           } else {
