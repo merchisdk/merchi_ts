@@ -42,6 +42,10 @@ export interface PrintDrawContext {
   fillStyle: string | CanvasGradient | CanvasPattern;
   textAlign: CanvasTextAlign | string;
   textBaseline: CanvasTextBaseline | string;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffsetX: number;
+  shadowOffsetY: number;
 }
 
 /** Artwork that belongs on a print material. Rects supply the background colour, not extra shapes. */
