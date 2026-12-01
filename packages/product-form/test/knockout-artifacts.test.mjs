@@ -72,6 +72,95 @@ function pixelLum(r, g, b) {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
+function rgbToHsl(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+    else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+    else h = ((rn - gn) / d + 4) / 6;
+  }
+  return { h: h * 360, s, l };
+}
+
+function hueDeltaDegrees(a, b) {
+  const d = Math.abs(a - b);
+  return Math.min(d, 360 - d);
+}
+
+function assertEmbossReliefPixels(frame, { bandSample, crop, saturatedRed = false }) {
+  const ctx = frame.getContext('2d');
+  const band = ctx.getImageData(bandSample.x, bandSample.y, 1, 1).data;
+  const bandHsl = rgbToHsl(band[0], band[1], band[2]);
+  const bandLuminance = pixelLum(band[0], band[1], band[2]);
+
+  let face = null;
+  for (let y = crop.y0; y < crop.y0 + crop.h; y += 2) {
+    for (let x = crop.x0; x < crop.x0 + crop.w; x += 2) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      if (p[3] < 200) continue;
+      const lum = pixelLum(p[0], p[1], p[2]);
+      const hsl = rgbToHsl(p[0], p[1], p[2]);
+      const onFace = saturatedRed
+        ? (p[0] >= 150 && p[1] < 90 && p[2] < 90)
+        : (lum >= 235 && hsl.s < 0.12);
+      if (!onFace) continue;
+      let interior = true;
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+        const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+        if (n[3] < 120) interior = false;
+      }
+      if (interior) {
+        face = { x, y, p, hsl, lum };
+        break;
+      }
+    }
+    if (face) break;
+  }
+  assert.ok(face, 'expected emboss face interior sample');
+
+  if (saturatedRed) {
+    assert.ok(
+      hueDeltaDegrees(face.hsl.h, bandHsl.h) <= 5,
+      `face hue ${face.hsl.h.toFixed(1)}° vs band ${bandHsl.h.toFixed(1)}°`,
+    );
+    assert.ok(
+      face.hsl.s >= bandHsl.s * 0.85,
+      `face saturation ${face.hsl.s.toFixed(3)} vs band ${bandHsl.s.toFixed(3)}`,
+    );
+    assert.ok(face.lum >= bandLuminance - 1, 'face luminance should be >= band');
+  }
+
+  let shadowFound = false;
+  for (let y = crop.y0; y < crop.y0 + crop.h - 2; y += 1) {
+    for (let x = crop.x0; x < crop.x0 + crop.w - 2; x += 1) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      const down = ctx.getImageData(x + 2, y + 2, 1, 1).data;
+      if (p[3] < 120 || down[3] < 120) continue;
+      const pLum = pixelLum(p[0], p[1], p[2]);
+      const downLum = pixelLum(down[0], down[1], down[2]);
+      const faceLike = saturatedRed
+        ? (p[0] >= 150 && p[1] < 90)
+        : (pLum >= 246);
+      if (!faceLike || downLum >= pLum - 2) continue;
+      if (bandLuminance - downLum >= 15) {
+        shadowFound = true;
+        break;
+      }
+    }
+    if (shadowFound) break;
+  }
+  assert.ok(shadowFound, 'expected drop shadow 2px down-right of shape edge');
+}
+
 function cropZoom(source, sx, sy, sw, sh, scale) {
   const out = createCanvas(sw * scale, sh * scale);
   const ctx = out.getContext('2d');
@@ -215,45 +304,6 @@ test('debossed UNITY review renders (white + red band)', async () => {
   );
 });
 
-function assertNoDarkEmbossOutline(frame, crop, tolerance = 26) {
-  const ctx = frame.getContext('2d');
-  const { x0, y0, w, h } = crop;
-  let brightestInterior = 0;
-  const edgeCandidates = [];
-  for (let y = y0; y < y0 + h; y += 1) {
-    for (let x = x0; x < x0 + w; x += 1) {
-      const p = ctx.getImageData(x, y, 1, 1).data;
-      if (p[3] < 200) continue;
-      const lum = pixelLum(p[0], p[1], p[2]);
-      const raisedLike = p[0] >= 120 && p[1] < 100 && p[2] < 100 && lum > 52;
-      if (!raisedLike) continue;
-      let edge = false;
-      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
-        if (n[3] < 40) {
-          edge = true;
-          break;
-        }
-        const bandLike = n[0] >= 195 && n[1] < 25 && n[2] < 25;
-        if (bandLike) edge = true;
-      }
-      if (edge) {
-        edgeCandidates.push({ x, y, lum });
-      } else {
-        brightestInterior = Math.max(brightestInterior, lum);
-      }
-    }
-  }
-  assert.ok(brightestInterior > 40, 'expected raised interior samples');
-  const floor = brightestInterior - tolerance;
-  for (const { x, y, lum } of edgeCandidates) {
-    assert.ok(
-      lum >= floor,
-      `red emboss edge pixel (${x},${y}) lum ${lum.toFixed(1)} darker than raised interior ${brightestInterior.toFixed(1)} - ${tolerance}`,
-    );
-  }
-}
-
 test('embossed UNITY review renders (white + red band)', async () => {
   const {
     renderReviewDraftPng,
@@ -274,13 +324,13 @@ test('embossed UNITY review renders (white + red band)', async () => {
       band: 'white',
       prefix: 'engraved-emboss-white-band',
       sampleBand: { x: 40, y: 160, minRgb: 235 },
-      sampleText: { x: 520, y: 132, minAvg: 190, maxAvg: 255, maxChannelSpread: 40 },
+      sampleText: { x: 520, y: 132, minAvg: 240, maxAvg: 255, maxChannelSpread: 20 },
     },
     {
       band: 'red',
       prefix: 'engraved-emboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 520, y: 132, minR: 155, minLum: 70, bBelowR: 15 },
+      sampleText: { x: 520, y: 132, minR: 200, minLum: 58, bBelowR: 15 },
     },
   ];
 
@@ -328,9 +378,11 @@ test('embossed UNITY review renders (white + red band)', async () => {
       path.join(outDir, `${prefix}-closeup-3x.png`),
       crop.toBuffer('image/png'),
     );
-    if (band === 'red') {
-      assertNoDarkEmbossOutline(frame, { x0: 80, y0: 50, w: 780, h: 200 });
-    }
+    assertEmbossReliefPixels(frame, {
+      bandSample: sampleBand,
+      crop: { y0: 80, x0: 80, w: 780, h: 200 },
+      saturatedRed: band === 'red',
+    });
   }
 
   fs.writeFileSync(
