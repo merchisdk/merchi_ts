@@ -24,4 +24,8 @@ export class ProductPreviewSurface extends Entity {
 
   @ProductPreviewSurface.property({type: 'DraftTemplate'})
   public draftTemplate?: DraftTemplate | null;
+
+  /** Optional 3D body painting mode when the surface is wired in the dashboard (requires API support to persist). */
+  @ProductPreviewSurface.property({type: String})
+  public bodyFill?: 'outside_pattern' | 'inside_colour' | 'flat';
 }

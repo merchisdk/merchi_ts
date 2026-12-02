@@ -1,4 +1,10 @@
-import { bodyColourFromDesign, drawPrintTexture, printAreaFrame, printObjects } from './printTexture';
+import {
+  bodyColourFromDesign,
+  drawBodyFillTexture,
+  drawPrintTexture,
+  printAreaFrame,
+  printObjects,
+} from './printTexture';
 import type { DraftCanvasState } from './types';
 
 jest.mock('./draftTemplates', () => {
@@ -195,6 +201,42 @@ test('swirl and segmented base colours are drawn onto the print texture', () => 
     ],
   }), area, new Map(), 800, 200);
   expect(drawImage).toHaveBeenCalledTimes(1);
+});
+
+test('drawBodyFillTexture mirrors multi-colour fill without print objects', () => {
+  const calls: unknown[][] = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '#000000',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: () => calls.push(['save']),
+    restore: () => calls.push(['restore']),
+    scale: (x: number, y: number) => calls.push(['scale', x, y]),
+    translate: (x: number, y: number) => calls.push(['translate', x, y]),
+    rotate: () => calls.push(['rotate']),
+    clearRect: () => calls.push(['clear']),
+    fillRect: () => calls.push(['fillRect']),
+    fillText: () => undefined,
+    drawImage: () => calls.push(['drawImage']),
+  };
+  const area = { x: 0, y: 0, width: 800, height: 200 };
+  drawBodyFillTexture(ctx, state({
+    width: 800,
+    height: 200,
+    objects: [
+      { id: 'a', type: 'rect', artworkRole: 'body_colour_fill', x: 0, y: 0, width: 400, height: 200, rotation: 0, scaleX: 1, scaleY: 1, fill: '#ff0000' },
+      { id: 'b', type: 'rect', artworkRole: 'body_colour_fill', x: 400, y: 0, width: 400, height: 200, rotation: 0, scaleX: 1, scaleY: 1, fill: '#0000ff' },
+    ],
+  }), area, 400, 100, '#ffffff', { mirrorBodyFill: true });
+  expect(calls).toContainEqual(['translate', 400, 0]);
+  expect(calls).toContainEqual(['scale', -0.5, 0.5]);
+  expect(calls).toContainEqual(['drawImage']);
+  expect(calls.some((call) => call[0] === 'fillText')).toBe(false);
 });
 
 test('inside body colour is flipped and the lettering is not', () => {

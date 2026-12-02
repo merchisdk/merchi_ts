@@ -1121,6 +1121,22 @@ export function renderSwirlCanvas(
   return canvas;
 }
 
+export function hasMultiColourBodyFill(
+  state: DraftCanvasState | null | undefined,
+): boolean {
+  if (!state) return false;
+  const swirls = (state.objects || []).filter(
+    (obj) => obj.fillStyle === 'swirl' && (obj.fills || []).length > 1,
+  );
+  const slices = (state.objects || []).filter(
+    (obj) => obj.type === 'rect'
+      && obj.artworkRole === 'body_colour_fill'
+      && obj.fill
+      && obj.fillStyle !== 'swirl',
+  );
+  return swirls.length > 0 || slices.length >= 2;
+}
+
 export function paintBodyFillTexture(
   state: DraftCanvasState | null | undefined,
 ): HTMLCanvasElement | null {

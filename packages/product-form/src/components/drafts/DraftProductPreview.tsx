@@ -2,8 +2,15 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { ensureDraftFonts } from '../../utils/draftFonts';
+import { cylindricalBodyUvs, shouldGenerateCylindricalBodyUvs } from '../../utils/bodyCylinderUv';
+import {
+  bodyFillModeForSurface,
+  bodyFillRenderPlan,
+  type PreviewSurfaceBinding,
+} from '../../utils/previewBandFill';
 import {
   bodyColourFromDesign,
+  drawBodyFillTexture,
   drawPrintTexture,
   printAreaFrame,
   printImageSources,
@@ -12,12 +19,7 @@ import {
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
 import type { DraftCanvasState } from '../../utils/types';
 
-export interface PreviewSurfaceBinding {
-  materialName: string;
-  role?: string;
-  regionIndex?: number;
-  templateId?: number | null;
-}
+export type { PreviewSurfaceBinding };
 
 interface Props {
   modelUrl: string;
@@ -206,11 +208,44 @@ async function mountPreview(
     const props = getProps();
     const catalog = props.sizeTemplates?.length ? props.sizeTemplates : props.templates;
     root.scale.y = previewScaleY(catalog, props.activeTemplateId, props.surfaces);
-    const colour = bodyColourFromDesign(activeState(props), props.variations);
     materials.forEach((mats, name) => {
-      if (surfaceNamed(name)?.role !== 'body') return;
+      const surface = surfaceNamed(name);
+      if (surface?.role !== 'body') return;
+      const plan = bodyFillRenderPlan(
+        bodyFillModeForSurface(surface),
+        props.surfaces,
+        props.templates,
+        catalog,
+        props.states,
+        props.activeTemplateId,
+        props.variations,
+        activeState(props),
+      );
+      const textureKey = `__body__${name}`;
       mats.forEach((mat) => {
-        if (mat.color) mat.color.set(colour);
+        if (plan.kind === 'texture') {
+          const area = printAreaFrame(plan.template, 0);
+          const size = textureSize(area);
+          const entry = ensureTexture(textureKey, size.width, size.height);
+          const ctx = entry.canvas.getContext('2d');
+          if (ctx) {
+            drawBodyFillTexture(
+              ctx,
+              plan.state,
+              area,
+              size.width,
+              size.height,
+              bodyColourFromDesign(plan.state, props.variations),
+              { mirrorBodyFill: plan.mirror },
+            );
+            entry.texture.needsUpdate = true;
+            mat.map = entry.texture;
+            if (mat.color) mat.color.set('#ffffff');
+          }
+        } else {
+          mat.map = null;
+          if (mat.color) mat.color.set(plan.fill);
+        }
         mat.needsUpdate = true;
       });
     });
@@ -304,6 +339,8 @@ async function mountPreview(
     root = gltf.scene;
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
+    prepareDegenerateUvMeshes(gltf.scene, THREE);
+    tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
     return view;
@@ -323,6 +360,47 @@ async function nameMaterials(gltf: any) {
       /* A missing material dependency should not block the rest of the model. */
     }
   }));
+}
+
+function prepareDegenerateUvMeshes(root: any, THREE: any) {
+  root.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
+    const position = obj.geometry.attributes.position;
+    const uvAttr = obj.geometry.attributes.uv;
+    const uvReader = uvAttr
+      ? {
+        count: uvAttr.count,
+        getX: (index: number) => uvAttr.getX(index),
+        getY: (index: number) => uvAttr.getY(index),
+      }
+      : null;
+    if (!shouldGenerateCylindricalBodyUvs(position, uvReader)) return;
+    obj.geometry = obj.geometry.clone();
+    const generated = cylindricalBodyUvs(obj.geometry.attributes.position);
+    obj.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
+  });
+}
+
+function tuneInsidePrintDepth(root: any, surfaces: PreviewSurfaceBinding[]) {
+  const inside = new Set(
+    (surfaces || [])
+      .filter((surface) => surface.role === 'print' && mirrorBodyFillOnSurface(surface.materialName))
+      .map((surface) => surface.materialName),
+  );
+  if (!inside.size) return;
+  root.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    if (!mats.some((mat: any) => mat?.name && inside.has(mat.name))) return;
+    obj.renderOrder = 1;
+    mats.forEach((mat: any) => {
+      if (!mat) return;
+      mat.polygonOffset = true;
+      mat.polygonOffsetFactor = -1;
+      mat.polygonOffsetUnits = -4;
+      mat.needsUpdate = true;
+    });
+  });
 }
 
 function collectMaterials(root: any) {
