@@ -1,8 +1,10 @@
 import { FieldType } from './types';
+import { embossFaceColour, resolveEmbossFaceColour } from './engravedEffect';
 import {
   buildKnockoutMaskAlphas,
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
   imageUsesAlphaChannel,
+  knockoutEngravedSurface,
 } from './imageKnockout';
 import {
   engravedImagePatchForTemplate,
@@ -237,4 +239,29 @@ test('designer image patch applies knockout when template has image_fill', () =>
     fill: '#ff00aa',
     engravedDepth: true,
   });
+});
+
+test('knockoutEngravedSurface respects flat vs auto fill for emboss', () => {
+  const auto = knockoutEngravedSurface(
+    { bandColour: '#cc0000', colourMode: 'auto' },
+    '#0066dd',
+    'emboss',
+  );
+  expect(auto.insideColourHint).toBeUndefined();
+  expect(resolveEmbossFaceColour(auto).toLowerCase()).toBe(embossFaceColour('#cc0000').toLowerCase());
+
+  const autoHint = knockoutEngravedSurface(
+    { bandColour: '#cc0000', colourMode: 'auto', insideColourHint: '#0066dd' },
+    '#111111',
+    'emboss',
+  );
+  expect(resolveEmbossFaceColour(autoHint)).toBe('#0066dd');
+
+  const flat = knockoutEngravedSurface(
+    { bandColour: '#cc0000', colourMode: 'flat' },
+    '#0066dd',
+    'emboss',
+  );
+  expect(flat.insideColourHint).toBe('#0066dd');
+  expect(resolveEmbossFaceColour(flat)).toBe('#0066dd');
 });

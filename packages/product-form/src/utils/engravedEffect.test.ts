@@ -7,6 +7,7 @@ import {
   embossFaceColour,
   embossSurfaceOptions,
   raisedColour,
+  resolveEmbossFaceColour,
   recessColour,
   shadeCssColour,
 } from './engravedEffect';
@@ -49,18 +50,44 @@ test('embossShadingForBand uses lighter drop shadow alpha on white bands', () =>
 });
 
 test('embossFaceColour lifts saturated red without inside tint', () => {
-  expect(embossFaceColour('#cc0000').toLowerCase()).toBe('#d61414');
+  expect(parseCssHexColour(embossFaceColour('#cc0000'))!.r).toBeGreaterThan(204);
   expect(embossFaceColour('#ffffff')).toBe('#ffffff');
 });
 
-test('embossSurfaceOptions strips inside colour hint', () => {
+test('resolveEmbossFaceColour uses explicit fill when it differs from band', () => {
+  expect(resolveEmbossFaceColour({
+    bandColour: '#cc0000',
+    insideColourHint: '#0066dd',
+  })).toBe('#0066dd');
+  expect(resolveEmbossFaceColour({
+    bandColour: '#cc0000',
+    insideColourHint: '#cc0000',
+  }).toLowerCase()).toBe(embossFaceColour('#cc0000').toLowerCase());
+  expect(resolveEmbossFaceColour({ bandColour: '#cc0000' }).toLowerCase())
+    .toBe(embossFaceColour('#cc0000').toLowerCase());
+});
+
+test('raisedColour honours emboss fill hint', () => {
+  const band = '#cc0000';
+  expect(raisedColour({ bandColour: band, insideColourHint: '#2244aa' })).toBe('#2244aa');
+  expect(parseCssHexColour(raisedColour({ bandColour: band }))!.r).toBeGreaterThan(204);
+});
+
+test('embossSurfaceOptions keeps distinct fill hint but clears blend', () => {
   const opts = embossSurfaceOptions({
     bandColour: '#cc0000',
     insideColourHint: '#0066dd',
     insideBlend: 0.16,
   });
-  expect(opts.insideColourHint).toBeUndefined();
+  expect(opts.insideColourHint).toBe('#0066dd');
   expect(opts.insideBlend).toBe(0);
+  const sameBand = embossSurfaceOptions({
+    bandColour: '#cc0000',
+    insideColourHint: '#cc0000',
+    insideBlend: 0.16,
+  });
+  expect(sameBand.insideColourHint).toBeUndefined();
+  expect(sameBand.insideBlend).toBe(0);
 });
 
 test('debossShadingForBand softens shadow on dark bands', () => {

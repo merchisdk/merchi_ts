@@ -35,9 +35,12 @@ export function knockoutEngravedSurface(
   fill: string,
   relief: 'deboss' | 'emboss',
 ) {
+  const colourMode = resolveKnockoutColourMode(options, relief);
+  const insideColourHint = options?.insideColourHint
+    ?? (relief === 'deboss' || colourMode === 'flat' ? fill : undefined);
   return engravedSurfaceForRelief({
     bandColour: options?.bandColour || fill || '#111111',
-    insideColourHint: options?.insideColourHint ?? fill,
+    insideColourHint,
     insideBlend: options?.insideBlend,
     darkenFactor: options?.darkenFactor,
     lightenFactor: options?.lightenFactor,
