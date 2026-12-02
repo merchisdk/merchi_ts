@@ -13,6 +13,13 @@ export interface UvAttribute {
   getY(index: number): number;
 }
 
+export interface NormalAttribute {
+  count: number;
+  getX(index: number): number;
+  getY(index: number): number;
+  getZ(index: number): number;
+}
+
 export function uvBoundsDegenerate(uv: UvAttribute, epsilon = 1e-6): boolean {
   if (!uv.count) return true;
   const u0 = uv.getX(0);
@@ -46,7 +53,7 @@ export function shouldGenerateCylindricalBodyUvs(
   return uvBoundsDegenerate(uv);
 }
 
-export function cylindricalBodyUvs(positions: PositionAttribute): Float32Array {
+function cylindricalBodyV(positions: PositionAttribute): (index: number) => number {
   let yMin = Infinity;
   let yMax = -Infinity;
   for (let index = 0; index < positions.count; index += 1) {
@@ -55,14 +62,190 @@ export function cylindricalBodyUvs(positions: PositionAttribute): Float32Array {
     if (y > yMax) yMax = y;
   }
   const ySpan = Math.max(yMax - yMin, 1e-6);
+  return (index: number) => 1 - (positions.getY(index) - yMin) / ySpan;
+}
+
+/** Turns around the Y axis, in [-0.5, 0.5], for a position. */
+function turnsAroundY(positions: PositionAttribute, index: number): number {
+  return Math.atan2(positions.getZ(index), positions.getX(index)) / (2 * Math.PI);
+}
+
+function fractionalPart(value: number): number {
+  return value - Math.floor(value);
+}
+
+export function cylindricalBodyUvs(positions: PositionAttribute): Float32Array {
+  const heightV = cylindricalBodyV(positions);
   const uvs = new Float32Array(positions.count * 2);
+  for (let index = 0; index < positions.count; index += 1) {
+    uvs[index * 2] = turnsAroundY(positions, index) + 0.5;
+    uvs[index * 2 + 1] = heightV(index);
+  }
+  return uvs;
+}
+
+/**
+ * How a print mesh's authored u follows the angle around Y: u = frac(offset + sign * turns).
+ * `strength` is the circular fit quality in [0, 1]; 1 means every vertex agrees.
+ */
+export interface AngularFit {
+  sign: 1 | -1;
+  offset: number;
+  strength: number;
+}
+
+export interface FitAngularOptions {
+  /** Smallest accepted fit strength. Defaults to 0.95. */
+  minStrength?: number;
+  /** Vertices closer to the axis than this share of the widest radius are ignored. */
+  minRadiusShare?: number;
+}
+
+/**
+ * Reads the angular parameterisation of a mesh that already has real UVs, such as a
+ * print face. Several authored models start u at different angles and run it in
+ * opposite directions, so a generated Body UV set has to follow the print meshes
+ * instead of picking its own seam. Returns null when u does not follow the angle.
+ */
+export function fitAngularU(
+  positions: PositionAttribute,
+  uv: UvAttribute,
+  options: FitAngularOptions = {},
+): AngularFit | null {
+  const minStrength = options.minStrength ?? 0.95;
+  const minRadiusShare = options.minRadiusShare ?? 0.5;
+  if (!positions.count || uv.count !== positions.count || uvBoundsDegenerate(uv)) return null;
+  let widest = 0;
+  for (let index = 0; index < positions.count; index += 1) {
+    widest = Math.max(widest, Math.hypot(positions.getX(index), positions.getZ(index)));
+  }
+  if (widest <= 0) return null;
+  const sums = {
+    1: { sin: 0, cos: 0 },
+    '-1': { sin: 0, cos: 0 },
+  };
+  let used = 0;
+  for (let index = 0; index < positions.count; index += 1) {
+    const radius = Math.hypot(positions.getX(index), positions.getZ(index));
+    if (radius < widest * minRadiusShare) continue;
+    const turns = turnsAroundY(positions, index);
+    const u = uv.getX(index);
+    ([1, -1] as const).forEach((sign) => {
+      const phase = 2 * Math.PI * (u - sign * turns);
+      sums[sign === 1 ? 1 : '-1'].sin += Math.sin(phase);
+      sums[sign === 1 ? 1 : '-1'].cos += Math.cos(phase);
+    });
+    used += 1;
+  }
+  if (!used) return null;
+  let best: AngularFit | null = null;
+  ([1, -1] as const).forEach((sign) => {
+    const bucket = sums[sign === 1 ? 1 : '-1'];
+    const strength = Math.hypot(bucket.sin, bucket.cos) / used;
+    if (!best || strength > best.strength) {
+      const phase = Math.atan2(bucket.sin, bucket.cos) / (2 * Math.PI);
+      best = { sign, offset: fractionalPart(phase), strength };
+    }
+  });
+  const fit = best as AngularFit | null;
+  return fit && fit.strength >= minStrength ? fit : null;
+}
+
+/** The same angular mapping with u reversed, as seen from the other side of the band. */
+export function flipAngularFit(fit: AngularFit): AngularFit {
+  return {
+    sign: fit.sign === 1 ? -1 : 1,
+    offset: fractionalPart(1 - fit.offset),
+    strength: fit.strength,
+  };
+}
+
+/** Cylindrical UVs whose u follows a reference mesh's angular mapping. */
+export function calibratedBodyUvs(
+  positions: PositionAttribute,
+  fit: Pick<AngularFit, 'sign' | 'offset'>,
+): Float32Array {
+  const heightV = cylindricalBodyV(positions);
+  const uvs = new Float32Array(positions.count * 2);
+  for (let index = 0; index < positions.count; index += 1) {
+    uvs[index * 2] = fractionalPart(fit.offset + fit.sign * turnsAroundY(positions, index));
+    uvs[index * 2 + 1] = heightV(index);
+  }
+  return uvs;
+}
+
+/**
+ * Keeps u continuous across the seam of a non-indexed triangle list. Each triangle's
+ * vertices are moved to within half a turn of its first vertex, so a triangle that
+ * straddles the wrap runs 0.95 to 1.05 instead of 0.95 back to 0.05. The texture must
+ * use repeat wrapping on S. Returns how many triangles were adjusted.
+ */
+export function unwrapTriangleU(uvs: Float32Array): number {
+  let adjusted = 0;
+  const triangles = Math.floor(uvs.length / 6);
+  for (let tri = 0; tri < triangles; tri += 1) {
+    const base = tri * 6;
+    const first = uvs[base];
+    let touched = false;
+    for (let corner = 1; corner < 3; corner += 1) {
+      const at = base + corner * 2;
+      const delta = uvs[at] - first;
+      const shifted = delta - Math.round(delta);
+      if (shifted !== delta) {
+        uvs[at] = first + shifted;
+        touched = true;
+      }
+    }
+    if (touched) adjusted += 1;
+  }
+  return adjusted;
+}
+
+export type WallFacing = 'inner' | 'outer' | 'unknown';
+
+/**
+ * Whether a cylinder-like mesh faces the axis (an inner wall) or away from it, from
+ * the average of normal . radial direction. Meshes without normals are unknown.
+ */
+export function wallFacing(
+  positions: PositionAttribute,
+  normals?: NormalAttribute | null,
+): WallFacing {
+  if (!normals || normals.count !== positions.count || !positions.count) return 'unknown';
+  let total = 0;
+  let counted = 0;
   for (let index = 0; index < positions.count; index += 1) {
     const x = positions.getX(index);
     const z = positions.getZ(index);
-    const y = positions.getY(index);
-    const angle = Math.atan2(z, x);
-    uvs[index * 2] = angle / (2 * Math.PI) + 0.5;
-    uvs[index * 2 + 1] = 1 - (y - yMin) / ySpan;
+    const radius = Math.hypot(x, z);
+    if (radius <= 1e-9) continue;
+    total += (normals.getX(index) * x + normals.getZ(index) * z) / radius;
+    counted += 1;
   }
-  return uvs;
+  if (!counted) return 'unknown';
+  const mean = total / counted;
+  if (mean < -0.2) return 'inner';
+  if (mean > 0.2) return 'outer';
+  return 'unknown';
+}
+
+export interface UvReferenceCandidate {
+  /** True for a face that is authored for the inside of the band. */
+  inside: boolean;
+}
+
+/**
+ * Orders print meshes to calibrate a Body against. Body textures are always drawn in the
+ * inside orientation, so an inside print mesh is used as authored and an outside print
+ * mesh is flipped. The mesh on the same side the Body faces is tried first.
+ */
+export function orderUvReferences<T extends UvReferenceCandidate>(
+  candidates: T[],
+  facing: WallFacing,
+): Array<{ candidate: T; flipU: boolean }> {
+  const inside = candidates.filter((item) => item.inside)
+    .map((candidate) => ({ candidate, flipU: false }));
+  const outside = candidates.filter((item) => !item.inside)
+    .map((candidate) => ({ candidate, flipU: true }));
+  return facing === 'outer' ? [...outside, ...inside] : [...inside, ...outside];
 }
