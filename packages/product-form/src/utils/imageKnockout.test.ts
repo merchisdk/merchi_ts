@@ -10,10 +10,12 @@ import {
   engravedImagePatchForTemplate,
   inferImageTargetFieldId,
   imageFillSourceFieldId,
+  knockoutOptionsForRender,
   mergeKnockoutOptions,
   seedOrSyncCanvas,
   usesImageKnockout,
 } from './draftTemplates';
+import { knockoutOptionsFromObject } from './imageKnockout';
 
 function rgba(width: number, height: number, pixels: number[][]): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -94,6 +96,86 @@ test('image_fill bindings resolve colour source and target fields', () => {
     whiteThreshold: 240,
     engravedDepth: true,
     colourMode: 'auto',
+  });
+});
+
+test('mergeKnockoutOptions reads insideBlend and keepImageColours', () => {
+  const template = {
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'image_fill',
+        targetFieldId: 9,
+        knockout: {
+          engravedDepth: true,
+          relief: 'emboss',
+          insideBlend: 0.71,
+          keepImageColours: true,
+        },
+      }],
+    },
+  };
+  expect(mergeKnockoutOptions(template, 2, 9)).toMatchObject({
+    insideBlend: 0.71,
+    keepImageColours: true,
+    relief: 'emboss',
+  });
+  expect(knockoutOptionsFromObject({
+    merchiFieldId: 9,
+    colourFieldId: 2,
+    engravedDepth: true,
+  }, template)).toMatchObject({
+    keepImageColours: true,
+    insideBlend: 0.71,
+  });
+});
+
+test('knockoutOptionsForRender forwards keepImageColours and insideBlend', () => {
+  const template = {
+    width: 1000,
+    height: 500,
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'image_fill',
+        targetFieldId: 9,
+        knockout: {
+          engravedDepth: true,
+          relief: 'deboss',
+          insideBlend: 0.55,
+          keepImageColours: true,
+        },
+      }],
+    },
+  };
+  const state = {
+    width: 1000,
+    height: 500,
+    objects: [{
+      type: 'rect',
+      fill: '#2f5fd0',
+      x: 0,
+      y: 0,
+      width: 1000,
+      height: 500,
+    }],
+  };
+  const obj = {
+    type: 'image',
+    artworkRole: 'image_fill',
+    merchiFieldId: 9,
+    colourFieldId: 2,
+    fill: '#cc0000',
+    engravedDepth: true,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+  };
+  expect(knockoutOptionsForRender(state as any, obj as any, template)).toMatchObject({
+    keepImageColours: true,
+    insideBlend: 0.55,
+    bandColour: '#2f5fd0',
   });
 });
 

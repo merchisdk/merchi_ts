@@ -78,6 +78,11 @@ export interface DraftKnockoutOptions {
   insideBlend?: number;
   darkenFactor?: number;
   lightenFactor?: number;
+  /**
+   * When true, engraved logos keep their source pixels instead of a single fill tint
+   * while whiteThreshold and relief shading still apply.
+   */
+  keepImageColours?: boolean;
 }
 
 export interface DraftEditorPermissions {
