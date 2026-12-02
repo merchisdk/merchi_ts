@@ -22,6 +22,20 @@ import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
 import { pantoneByCode } from './pantoneColours';
 import { colourPickerList } from './colourRepeat';
+import { faceKey } from './previewSize';
+
+function templateFaceRank(template: any): number {
+  const key = faceKey(template?.name);
+  if (key === 'front') return 0;
+  if (key === 'back') return 1;
+  return 2;
+}
+
+function compareVisibleTemplates(a: any, b: any): number {
+  const rankDiff = templateFaceRank(a) - templateFaceRank(b);
+  if (rankDiff !== 0) return rankDiff;
+  return Number(a?.id) - Number(b?.id);
+}
 
 export function productHasDraftTemplates(product: any): boolean {
   return Array.isArray(product?.draftTemplates) && product.draftTemplates.length > 0;
@@ -81,9 +95,10 @@ export function visibleTemplatesForGroup(
     ...(independentVariations || []),
     ...(groupVariations || []),
   ]);
-  return (product?.draftTemplates || []).filter((template: any) =>
-    isTemplateVisible(template, selected)
-  );
+  return (product?.draftTemplates || [])
+    .filter((template: any) => isTemplateVisible(template, selected))
+    .slice()
+    .sort(compareVisibleTemplates);
 }
 
 export function blankTemplate(product?: any) {

@@ -99,6 +99,28 @@ test('visibleTemplatesForGroup uses independent and group selections', () => {
   ).map((t: any) => t.id)).toEqual([1, 2]);
 });
 
+test('visibleTemplatesForGroup sorts outside before inside then by id', () => {
+  const halfInch = 7101;
+  const insideYes = 7102;
+  const requiresHalfInside = [{ id: halfInch }, { id: insideYes }];
+  const requiresHalf = [{ id: halfInch }];
+  const draftTemplates = [
+    { id: 3849, name: 'Inside 1 inch', selectedByVariationFieldOptions: requiresHalfInside },
+    { id: 3844, name: 'Outside 3/4 inch', selectedByVariationFieldOptions: [{ id: 9991 }] },
+    { id: 3846, name: 'Inside 1/2 inch', selectedByVariationFieldOptions: requiresHalfInside },
+    { id: 3847, name: 'Inside 1/4 inch', selectedByVariationFieldOptions: [{ id: 9992 }] },
+    { id: 3845, name: 'Outside 1 inch', selectedByVariationFieldOptions: requiresHalf },
+    { id: 3843, name: 'Outside 1/4 inch', selectedByVariationFieldOptions: [{ id: 9992 }] },
+    { id: 3842, name: 'Outside 1/2 inch', selectedByVariationFieldOptions: requiresHalfInside },
+    { id: 3848, name: 'Inside 3/4 inch', selectedByVariationFieldOptions: [{ id: 9991 }] },
+  ];
+  const product = { draftTemplates };
+  const apiOrder = draftTemplates.map((template) => template.id);
+  const variations = [{ value: `${halfInch},${insideYes}` }];
+  expect(visibleTemplatesForGroup(product, variations, []).map((t: any) => t.id)).toEqual([3842, 3846]);
+  expect(product.draftTemplates.map((template: any) => template.id)).toEqual(apiOrder);
+});
+
 test('downloadableDraftTemplates uses the templates for the current selection', () => {
   const product = {
     draftTemplates: [
