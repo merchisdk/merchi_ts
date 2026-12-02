@@ -100,6 +100,34 @@ export function textureSize(area: PrintFrame, maxEdge = 1024): {
   };
 }
 
+export function drawBodyFillTexture(
+  ctx: PrintDrawContext,
+  state: DraftCanvasState | null | undefined,
+  area: PrintFrame,
+  destWidth: number,
+  destHeight: number,
+  background?: string,
+  options?: { mirrorBodyFill?: boolean },
+): void {
+  ctx.clearRect(0, 0, destWidth, destHeight);
+  ctx.fillStyle = background || bodyColourFromDesign(state);
+  ctx.fillRect(0, 0, destWidth, destHeight);
+  const pattern = paintBodyFillTexture(state);
+  if (!pattern) return;
+  ctx.save();
+  const scaleX = destWidth / Math.max(area.width, 1);
+  const scaleY = destHeight / Math.max(area.height, 1);
+  if (options?.mirrorBodyFill) {
+    ctx.translate(destWidth, 0);
+    ctx.scale(-scaleX, scaleY);
+  } else {
+    ctx.scale(scaleX, scaleY);
+  }
+  ctx.translate(-area.x, -area.y);
+  ctx.drawImage(pattern, 0, 0, pattern.width, pattern.height);
+  ctx.restore();
+}
+
 export function bodyColourFromDesign(
   state: DraftCanvasState | null | undefined,
   variations?: any[],
