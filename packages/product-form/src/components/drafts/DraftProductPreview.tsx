@@ -2,8 +2,12 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { ensureDraftFonts } from '../../utils/draftFonts';
-import { cylindricalBodyUvs } from '../../utils/bodyCylinderUv';
-import { outsideBandFillSource } from '../../utils/previewBandFill';
+import { cylindricalBodyUvs, shouldGenerateCylindricalBodyUvs } from '../../utils/bodyCylinderUv';
+import {
+  bodyFillModeForSurface,
+  bodyFillRenderPlan,
+  type PreviewSurfaceBinding,
+} from '../../utils/previewBandFill';
 import {
   bodyColourFromDesign,
   drawBodyFillTexture,
@@ -15,12 +19,7 @@ import {
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
 import type { DraftCanvasState } from '../../utils/types';
 
-export interface PreviewSurfaceBinding {
-  materialName: string;
-  role?: string;
-  regionIndex?: number;
-  templateId?: number | null;
-}
+export type { PreviewSurfaceBinding };
 
 interface Props {
   modelUrl: string;
@@ -38,8 +37,6 @@ interface TextureEntry {
   canvas: HTMLCanvasElement;
   texture: { dispose: () => void; needsUpdate: boolean };
 }
-
-const BODY_TEXTURE_KEY = '__body_cylinder__';
 
 export default function DraftProductPreview({
   modelUrl,
@@ -211,30 +208,35 @@ async function mountPreview(
     const props = getProps();
     const catalog = props.sizeTemplates?.length ? props.sizeTemplates : props.templates;
     root.scale.y = previewScaleY(catalog, props.activeTemplateId, props.surfaces);
-    const bandFill = outsideBandFillSource(
-      props.surfaces,
-      props.templates,
-      catalog,
-      props.states,
-      props.activeTemplateId,
-    );
     materials.forEach((mats, name) => {
-      if (surfaceNamed(name)?.role !== 'body') return;
+      const surface = surfaceNamed(name);
+      if (surface?.role !== 'body') return;
+      const plan = bodyFillRenderPlan(
+        bodyFillModeForSurface(surface),
+        props.surfaces,
+        props.templates,
+        catalog,
+        props.states,
+        props.activeTemplateId,
+        props.variations,
+        activeState(props),
+      );
+      const textureKey = `__body__${name}`;
       mats.forEach((mat) => {
-        if (bandFill) {
-          const area = printAreaFrame(bandFill.template, 0);
+        if (plan.kind === 'texture') {
+          const area = printAreaFrame(plan.template, 0);
           const size = textureSize(area);
-          const entry = ensureTexture(BODY_TEXTURE_KEY, size.width, size.height);
+          const entry = ensureTexture(textureKey, size.width, size.height);
           const ctx = entry.canvas.getContext('2d');
           if (ctx) {
             drawBodyFillTexture(
               ctx,
-              bandFill.state,
+              plan.state,
               area,
               size.width,
               size.height,
-              bodyColourFromDesign(bandFill.state, props.variations),
-              { mirrorBodyFill: true },
+              bodyColourFromDesign(plan.state, props.variations),
+              { mirrorBodyFill: plan.mirror },
             );
             entry.texture.needsUpdate = true;
             mat.map = entry.texture;
@@ -242,8 +244,7 @@ async function mountPreview(
           }
         } else {
           mat.map = null;
-          const colour = bodyColourFromDesign(activeState(props), props.variations);
-          if (mat.color) mat.color.set(colour);
+          if (mat.color) mat.color.set(plan.fill);
         }
         mat.needsUpdate = true;
       });
@@ -338,7 +339,7 @@ async function mountPreview(
     root = gltf.scene;
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
-    prepareBodyMeshes(gltf.scene, THREE, getProps().surfaces);
+    prepareDegenerateUvMeshes(gltf.scene, THREE);
     tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
@@ -361,24 +362,22 @@ async function nameMaterials(gltf: any) {
   }));
 }
 
-function bodyMaterialNames(surfaces: PreviewSurfaceBinding[]): Set<string> {
-  return new Set(
-    (surfaces || [])
-      .filter((surface) => surface.role === 'body')
-      .map((surface) => surface.materialName),
-  );
-}
-
-function prepareBodyMeshes(root: any, THREE: any, surfaces: PreviewSurfaceBinding[]) {
-  const names = bodyMaterialNames(surfaces);
-  if (!names.size) return;
+function prepareDegenerateUvMeshes(root: any, THREE: any) {
   root.traverse((obj: any) => {
     if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    if (!mats.some((mat: any) => mat?.name && names.has(mat.name))) return;
+    const position = obj.geometry.attributes.position;
+    const uvAttr = obj.geometry.attributes.uv;
+    const uvReader = uvAttr
+      ? {
+        count: uvAttr.count,
+        getX: (index: number) => uvAttr.getX(index),
+        getY: (index: number) => uvAttr.getY(index),
+      }
+      : null;
+    if (!shouldGenerateCylindricalBodyUvs(position, uvReader)) return;
     obj.geometry = obj.geometry.clone();
-    const uvs = cylindricalBodyUvs(obj.geometry.attributes.position);
-    obj.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    const generated = cylindricalBodyUvs(obj.geometry.attributes.position);
+    obj.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
   });
 }
 

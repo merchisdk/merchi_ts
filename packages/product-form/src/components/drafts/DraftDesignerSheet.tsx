@@ -146,6 +146,7 @@ function surfaceBindings(model: any): PreviewSurfaceBinding[] {
     role: surface.role,
     regionIndex: Number(surface.regionIndex ?? surface.region_index) || 0,
     templateId: surface.draftTemplate?.id ?? surface.draftTemplateId ?? null,
+    bodyFill: surface.bodyFill ?? surface.body_fill ?? null,
   })).filter((surface: PreviewSurfaceBinding) => Boolean(surface.materialName));
 }
 

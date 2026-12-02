@@ -1,21 +1,30 @@
+import { bodyColourFromDesign } from './printTexture';
 import { hasMultiColourBodyFill } from './draftTemplates';
 import { mirrorBodyFillOnSurface, templateForSurface } from './previewSize';
 import type { DraftCanvasState } from './types';
+
+export type BodyFillMode = 'outside_pattern' | 'inside_colour' | 'flat';
 
 export interface PreviewSurfaceBinding {
   materialName: string;
   role?: string;
   regionIndex?: number;
   templateId?: number | null;
+  /** When set, controls non-print surfaces with role `body`. Snake case `body_fill` is accepted from the API. */
+  bodyFill?: BodyFillMode | string | null;
 }
 
-/**
- * Segmented and swirl fills come from the outside face template so the inner
- * Body wall matches the band customers see on Print_outside. Inside-only body
- * colours on Print_inside (e.g. products with dedicated inside colour fields)
- * stay on that print strip via the normal print texture path.
- */
-export function outsideBandFillSource(
+export function parseBodyFillMode(
+  raw?: string | null,
+): BodyFillMode | 'auto' {
+  if (raw === 'outside_pattern' || raw === 'inside_colour' || raw === 'flat') {
+    return raw;
+  }
+  return 'auto';
+}
+
+function printFaceSource(
+  inside: boolean,
   surfaces: PreviewSurfaceBinding[],
   templates: any[],
   catalog: any[],
@@ -24,7 +33,8 @@ export function outsideBandFillSource(
 ): { template: any; state: DraftCanvasState } | null {
   for (const surface of surfaces || []) {
     if (surface.role !== 'print') continue;
-    if (mirrorBodyFillOnSurface(surface.materialName)) continue;
+    const isInside = mirrorBodyFillOnSurface(surface.materialName);
+    if (isInside !== inside) continue;
     const template = templateForSurface(
       surface,
       templates,
@@ -34,9 +44,63 @@ export function outsideBandFillSource(
     );
     if (template?.id == null) continue;
     const canvasState = states[template.id] || states[String(template.id)];
-    if (canvasState && hasMultiColourBodyFill(canvasState)) {
-      return { template, state: canvasState };
-    }
+    if (canvasState) return { template, state: canvasState };
   }
   return null;
+}
+
+export type BodyFillRenderPlan =
+  | { kind: 'flat'; fill: string }
+  | { kind: 'texture'; template: any; state: DraftCanvasState; mirror: boolean };
+
+/**
+ * Resolves how a `body` preview surface should be painted. Unset `bodyFill` keeps
+ * legacy behaviour: outside band pattern when multi-colour, otherwise flat.
+ */
+export function bodyFillRenderPlan(
+  mode: BodyFillMode | 'auto',
+  surfaces: PreviewSurfaceBinding[],
+  templates: any[],
+  catalog: any[],
+  states: Record<string, DraftCanvasState | undefined>,
+  activeTemplateId: number | null | undefined,
+  variations: any[] | undefined,
+  activeState: DraftCanvasState | null,
+): BodyFillRenderPlan {
+  const flatFallback = (): BodyFillRenderPlan => ({
+    kind: 'flat',
+    fill: bodyColourFromDesign(activeState, variations),
+  });
+
+  if (mode === 'flat') {
+    return flatFallback();
+  }
+
+  if (mode === 'inside_colour') {
+    const source = printFaceSource(true, surfaces, templates, catalog, states, activeTemplateId);
+    if (!source) return flatFallback();
+    if (hasMultiColourBodyFill(source.state)) {
+      return { kind: 'texture', ...source, mirror: true };
+    }
+    return {
+      kind: 'flat',
+      fill: bodyColourFromDesign(source.state, variations),
+    };
+  }
+
+  const source = printFaceSource(false, surfaces, templates, catalog, states, activeTemplateId);
+  if (!source) return flatFallback();
+  if (mode === 'auto' && !hasMultiColourBodyFill(source.state)) {
+    return flatFallback();
+  }
+  if (mode === 'outside_pattern' && !hasMultiColourBodyFill(source.state)) {
+    return flatFallback();
+  }
+  return { kind: 'texture', ...source, mirror: true };
+}
+
+export function bodyFillModeForSurface(surface?: PreviewSurfaceBinding): BodyFillMode | 'auto' {
+  const raw = surface?.bodyFill
+    ?? (surface as { body_fill?: string } | undefined)?.body_fill;
+  return parseBodyFillMode(raw ?? null);
 }
