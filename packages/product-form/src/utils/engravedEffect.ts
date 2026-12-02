@@ -398,11 +398,34 @@ export function embossShadingForBand(lum: number): EmbossShading {
   };
 }
 
-/** Emboss ignores inside-colour tints; only band colour drives the face. */
+export function embossFillDiffersFromBand(bandColour: string, fill?: string): boolean {
+  if (!fill) return false;
+  return fill.toLowerCase() !== bandColour.toLowerCase();
+}
+
+/**
+ * Emboss face colour: an explicit fill that differs from the band is used as-is;
+ * otherwise the face is a slightly lifted band tint (see {@link embossFaceColour}).
+ */
+export function resolveEmbossFaceColour(surface: DebossOptions): string {
+  const { bandColour, insideColourHint } = surface;
+  if (embossFillDiffersFromBand(bandColour, insideColourHint)) {
+    return insideColourHint!;
+  }
+  return embossFaceColour(bandColour);
+}
+
+/** Emboss keeps insideBlend off; preserve a distinct fill hint for the raised face. */
 export function embossSurfaceOptions(surface: DebossOptions): DebossOptions {
+  const insideColourHint = embossFillDiffersFromBand(
+    surface.bandColour,
+    surface.insideColourHint,
+  )
+    ? surface.insideColourHint
+    : undefined;
   return {
     ...surface,
-    insideColourHint: undefined,
+    insideColourHint,
     insideBlend: 0,
   };
 }
@@ -427,8 +450,8 @@ export function embossFaceColour(bandColour: string): string {
   });
 }
 
-export function raisedColour({ bandColour }: DebossOptions): string {
-  return embossFaceColour(bandColour);
+export function raisedColour(surface: DebossOptions): string {
+  return resolveEmbossFaceColour(surface);
 }
 
 function dropShadowBeyondMask(
@@ -490,10 +513,11 @@ export function applyEmbossFromMask(
   emboss: DebossOptions,
   _metrics: EngravedMetrics,
 ): void {
-  const bandColour = embossSurfaceOptions(emboss).bandColour;
+  const surface = embossSurfaceOptions(emboss);
+  const bandColour = surface.bandColour;
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
   const shade = embossShadingForBand(bandLuminance(bandColour));
-  const faceFill = embossFaceColour(bandColour);
+  const faceFill = resolveEmbossFaceColour(surface);
   const bandRgb = parseCssHexColour(bandColour) || { r: 255, g: 255, b: 255 };
   const px = EMBOSS_LIGHTING_PX;
 
