@@ -2,7 +2,16 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { ensureDraftFonts } from '../../utils/draftFonts';
-import { cylindricalBodyUvs, shouldGenerateCylindricalBodyUvs } from '../../utils/bodyCylinderUv';
+import {
+  calibratedBodyUvs,
+  cylindricalBodyUvs,
+  fitAngularU,
+  flipAngularFit,
+  orderUvReferences,
+  shouldGenerateCylindricalBodyUvs,
+  unwrapTriangleU,
+  wallFacing,
+} from '../../utils/bodyCylinderUv';
 import {
   bodyFillModeForSurface,
   bodyFillRenderPlan,
@@ -197,6 +206,8 @@ async function mountPreview(
     const texture = new THREE.CanvasTexture(canvas);
     texture.flipY = false;
     texture.colorSpace = THREE.SRGBColorSpace;
+    // Generated Body UVs are unwrapped across the seam, so u can leave [0, 1].
+    if (name.startsWith('__body__')) texture.wrapS = THREE.RepeatWrapping;
     if (current) current.texture.dispose();
     const entry = { canvas, texture };
     textures.set(name, entry);
@@ -339,7 +350,7 @@ async function mountPreview(
     root = gltf.scene;
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
-    prepareDegenerateUvMeshes(gltf.scene, THREE);
+    prepareDegenerateUvMeshes(gltf.scene, THREE, getProps().surfaces, materials);
     tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
@@ -362,22 +373,94 @@ async function nameMaterials(gltf: any) {
   }));
 }
 
-function prepareDegenerateUvMeshes(root: any, THREE: any) {
+function meshMaterials(obj: any): any[] {
+  if (!obj.material) return [];
+  return Array.isArray(obj.material) ? obj.material : [obj.material];
+}
+
+/** Positions of a mesh in the root's space, as a reader the UV helpers accept. */
+function worldPositionReader(THREE: any, obj: any) {
+  const source = obj.geometry.attributes.position;
+  const point = new THREE.Vector3();
+  const flat = new Float32Array(source.count * 3);
+  for (let index = 0; index < source.count; index += 1) {
+    point.fromBufferAttribute(source, index).applyMatrix4(obj.matrixWorld);
+    flat[index * 3] = point.x;
+    flat[index * 3 + 1] = point.y;
+    flat[index * 3 + 2] = point.z;
+  }
+  return {
+    count: source.count,
+    getX: (index: number) => flat[index * 3],
+    getY: (index: number) => flat[index * 3 + 1],
+    getZ: (index: number) => flat[index * 3 + 2],
+  };
+}
+
+function uvReader(attribute: any) {
+  return attribute
+    ? {
+      count: attribute.count,
+      getX: (index: number) => attribute.getX(index),
+      getY: (index: number) => attribute.getY(index),
+    }
+    : null;
+}
+
+/**
+ * Gives meshes with unusable UVs (the Body cylinder) a cylindrical set. The angle is
+ * calibrated against a print mesh with real UVs so the fill lines up with the printed
+ * faces, falling back to a plain cylindrical set when none can be read. Triangles that
+ * straddle the atan2 seam are unwrapped, which needs repeat wrapping on the texture.
+ */
+function prepareDegenerateUvMeshes(
+  root: any,
+  THREE: any,
+  surfaces: PreviewSurfaceBinding[] = [],
+  materials: Map<string, any[]> = new Map(),
+) {
+  root.updateMatrixWorld(true);
+  const printNames = new Set(
+    (surfaces || [])
+      .filter((surface) => surface.role === 'print' && materials.has(surface.materialName))
+      .map((surface) => surface.materialName),
+  );
+  const references: Array<{ obj: any; inside: boolean }> = [];
+  const degenerate: any[] = [];
   root.traverse((obj: any) => {
     if (!obj.isMesh || !obj.geometry?.attributes?.position) return;
     const position = obj.geometry.attributes.position;
-    const uvAttr = obj.geometry.attributes.uv;
-    const uvReader = uvAttr
-      ? {
-        count: uvAttr.count,
-        getX: (index: number) => uvAttr.getX(index),
-        getY: (index: number) => uvAttr.getY(index),
+    if (shouldGenerateCylindricalBodyUvs(position, uvReader(obj.geometry.attributes.uv))) {
+      degenerate.push(obj);
+      return;
+    }
+    const name = meshMaterials(obj).map((mat) => mat?.name).find((item) => printNames.has(item));
+    if (name) references.push({ obj, inside: mirrorBodyFillOnSurface(name) });
+  });
+
+  degenerate.forEach((obj) => {
+    const positions = worldPositionReader(THREE, obj);
+    const normals = obj.geometry.attributes.normal;
+    const facing = wallFacing(positions, normals || null);
+    let fit = null;
+    for (const { candidate, flipU } of orderUvReferences(references, facing)) {
+      const found = fitAngularU(
+        worldPositionReader(THREE, candidate.obj),
+        uvReader(candidate.obj.geometry.attributes.uv)!,
+      );
+      if (found) {
+        fit = flipU ? flipAngularFit(found) : found;
+        break;
       }
-      : null;
-    if (!shouldGenerateCylindricalBodyUvs(position, uvReader)) return;
-    obj.geometry = obj.geometry.clone();
-    const generated = cylindricalBodyUvs(obj.geometry.attributes.position);
-    obj.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
+    }
+    // Per-triangle u needs its own vertices, so shared ones are split first.
+    const geometry = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+    obj.geometry = geometry;
+    obj.updateMatrixWorld(true);
+    const flat = worldPositionReader(THREE, obj);
+    const generated = fit ? calibratedBodyUvs(flat, fit) : cylindricalBodyUvs(flat);
+    unwrapTriangleU(generated);
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
   });
 }
 
