@@ -17,6 +17,7 @@ import {
   knockoutOptionsFromObject,
   resolveKnockoutRelief,
 } from './imageKnockout';
+import { DEFAULT_DEBOSS_INSIDE_BLEND } from './engravedEffect';
 import { DEFAULT_DRAFT_FONT, cssFontFamily } from './draftFonts';
 import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
@@ -1207,6 +1208,12 @@ export function mergeKnockoutOptions(
   if (binding.knockout.colourMode === 'auto' || binding.knockout.colourMode === 'flat') {
     merged.colourMode = binding.knockout.colourMode;
   }
+  if (Number.isFinite(Number(binding.knockout.insideBlend))) {
+    merged.insideBlend = Number(binding.knockout.insideBlend);
+  }
+  if (typeof binding.knockout.keepImageColours === 'boolean') {
+    merged.keepImageColours = binding.knockout.keepImageColours;
+  }
   if (knockoutHasRelief(merged)) {
     merged.engravedDepth = true;
     if (!merged.colourMode) merged.colourMode = 'auto';
@@ -1297,13 +1304,14 @@ export function knockoutOptionsForRender(
 ): DraftKnockoutOptions {
   const options = knockoutOptionsFromObject(obj, template);
   if (resolveKnockoutRelief(options) === 'flat') return options;
-  const deboss = debossOptionsForObject(state, obj);
+  const deboss = debossOptionsForObject(state, obj, template);
   return {
     ...options,
     engravedDepth: true,
     bandColour: deboss.bandColour,
     insideColourHint: deboss.insideColourHint,
-    insideBlend: deboss.insideBlend,
+    insideBlend: deboss.insideBlend ?? options.insideBlend,
+    keepImageColours: options.keepImageColours,
   };
 }
 
@@ -1318,6 +1326,7 @@ export function engravedReliefForObject(
 export function debossOptionsForObject(
   state: DraftCanvasState,
   obj: DraftCanvasObject,
+  template?: any,
 ): { bandColour: string; insideColourHint?: string; insideBlend?: number } {
   const bandColour = bandSurfaceColourForObject(state, obj);
   const insideColourHint = obj.fill;
@@ -1325,10 +1334,19 @@ export function debossOptionsForObject(
     insideColourHint
     && bandColour.toLowerCase() !== insideColourHint.toLowerCase(),
   );
+  let insideBlend: number | undefined;
+  if (dualLayerHint) {
+    const fromBinding = template
+      ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId).insideBlend
+      : undefined;
+    insideBlend = Number.isFinite(Number(fromBinding))
+      ? Number(fromBinding)
+      : DEFAULT_DEBOSS_INSIDE_BLEND;
+  }
   return {
     bandColour,
     insideColourHint: dualLayerHint ? insideColourHint : undefined,
-    insideBlend: dualLayerHint ? 0.16 : undefined,
+    insideBlend,
   };
 }
 
@@ -1452,7 +1470,7 @@ export function measureDraftText(
   fontSize = 48,
   fontFamily?: string,
 ): { width: number; height: number; measured: boolean } {
-  const lines = String(text || 'Text').split('\n');
+  const lines = String(text ?? '').split('\n');
   const size = Math.max(12, Number(fontSize) || 48);
   let width = 0;
   let measured = false;
@@ -1500,9 +1518,9 @@ export function expandTextBox<T extends { x?: number; y?: number; width?: number
 
 export function unclipTextBox<T extends DraftCanvasObject>(obj: T): T {
   if (obj.type !== 'text') return obj;
-  const measured = measureDraftText(obj.text || 'Text', obj.fontSize, obj.fontFamily);
+  const measured = measureDraftText(obj.text ?? '', obj.fontSize, obj.fontFamily);
   if (!measured.measured) return obj;
-  const lines = String(obj.text || 'Text').split('\n').length;
+  const lines = String(obj.text ?? '').split('\n').length || 1;
   const lineHeight = Math.max(12, Number(obj.fontSize) || 48);
   const currentHeight = Number(obj.height) || 0;
   const minHeight = currentHeight + 0.5 >= lines * lineHeight ? currentHeight : measured.height;
@@ -1512,7 +1530,7 @@ export function unclipTextBox<T extends DraftCanvasObject>(obj: T): T {
 export function fitTextBox(
   obj: Pick<DraftCanvasObject, 'x' | 'y' | 'width' | 'height' | 'text' | 'fontSize' | 'fontFamily'>,
 ): { x: number; y: number; width: number; height: number } {
-  const measured = measureDraftText(obj.text || 'Text', obj.fontSize, obj.fontFamily);
+  const measured = measureDraftText(obj.text ?? '', obj.fontSize, obj.fontFamily);
   const width = Math.max(24, measured.width);
   const height = Math.max(20, measured.height);
   const prevW = Number(obj.width) > 0 ? Number(obj.width) : width;
@@ -1830,9 +1848,10 @@ export function seedOrSyncCanvas(
         holdInside(found, content.kind, field, false);
         continue;
       }
-      if (content.kind === 'text' && content.text != null) {
-        const textChanged = found.text !== content.text;
-        found.text = content.text;
+      if (content.kind === 'text') {
+        const nextText = content.text ?? '';
+        const textChanged = found.text !== nextText;
+        found.text = nextText;
         if (textChanged) Object.assign(found, fitTextBox(found));
       }
       if (content.kind === 'image' && content.src) found.src = content.src;

@@ -217,7 +217,10 @@ function EngravedTextRaster({
   allowRotation?: boolean;
   allowScale?: boolean;
 }) {
-  const deboss = useMemo(() => debossOptionsForObject(state, obj), [obj, state]);
+  const deboss = useMemo(
+    () => debossOptionsForObject(state, obj, template),
+    [obj, state, template],
+  );
   const relief = useMemo(() => engravedReliefForObject(obj, template), [obj, template]);
   const raster = useMemo(
     () => renderEngravedTextCanvas(obj, referenceSize, deboss, relief),

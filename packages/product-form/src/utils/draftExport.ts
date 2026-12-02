@@ -119,7 +119,7 @@ export async function loadHtmlImageFromSources(
 
 export function draftTextStyle(obj: DraftCanvasObject) {
   return {
-    text: obj.text || 'Text',
+    text: obj.text ?? '',
     fontSize: obj.fontSize || 48,
     fill: obj.fill || '#111111',
     fontFamily: cssFontFamily(obj.fontFamily),

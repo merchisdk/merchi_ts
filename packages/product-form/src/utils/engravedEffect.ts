@@ -24,6 +24,17 @@ export type EngravedBandOptions = DebossOptions;
 
 const DEBOSS_SUPERSAMPLE = 3;
 
+/** Share of the distinct fill colour in the deboss recess when it differs from the band. */
+export const DEFAULT_DEBOSS_INSIDE_BLEND = 0.88;
+
+export function isBlankDraftText(text?: string | null): boolean {
+  return String(text ?? '').trim().length === 0;
+}
+
+export function draftTextForRender(text?: string | null): string {
+  return isBlankDraftText(text) ? '' : String(text);
+}
+
 /** Scale recessed detail from band height (600px reference). */
 export function engravedMetricsForSize(referenceSize: number): EngravedMetrics {
   const ref = Math.max(24, referenceSize);
@@ -185,15 +196,17 @@ export function engravedSurfaceForRelief(
 export function recessColour({
   bandColour,
   insideColourHint,
-  insideBlend = 0.16,
+  insideBlend = DEFAULT_DEBOSS_INSIDE_BLEND,
   darkenFactor = 0.82,
 }: DebossOptions): string {
-  const dark = shadeCssColour(bandColour, darkenFactor - 1);
-  if (!insideColourHint) return dark;
+  const darkBand = shadeCssColour(bandColour, darkenFactor - 1);
+  if (!insideColourHint) return darkBand;
   const hint = insideColourHint.toLowerCase();
   const band = bandColour.toLowerCase();
-  if (hint === band) return dark;
-  return blendCssColours(dark, insideColourHint, insideBlend);
+  if (hint === band) return darkBand;
+  const darkHint = shadeCssColour(insideColourHint, darkenFactor - 1);
+  const blend = insideBlend ?? DEFAULT_DEBOSS_INSIDE_BLEND;
+  return blendCssColours(darkBand, darkHint, blend);
 }
 
 export function pixelLuminance(r: number, g: number, b: number): number {
@@ -290,6 +303,7 @@ export function applyDebossFromMask(
   height: number,
   deboss: DebossOptions,
   metrics: EngravedMetrics,
+  colourSource?: CanvasImageSource,
 ): void {
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
   const lum = bandLuminance(deboss.bandColour);
@@ -314,11 +328,18 @@ export function applyDebossFromMask(
   // Band-colour substrate so multiply/shadow never composites against transparent black.
   wctx.fillStyle = deboss.bandColour;
   wctx.fillRect(0, 0, width, height);
-  wctx.fillStyle = recess;
-  wctx.fillRect(0, 0, width, height);
-  wctx.globalCompositeOperation = 'destination-in';
-  wctx.drawImage(smoothMask, 0, 0, width, height);
-  wctx.globalCompositeOperation = 'source-over';
+  if (colourSource) {
+    wctx.drawImage(colourSource, 0, 0, width, height);
+    wctx.globalCompositeOperation = 'destination-in';
+    wctx.drawImage(smoothMask, 0, 0, width, height);
+    wctx.globalCompositeOperation = 'source-over';
+  } else {
+    wctx.fillStyle = recess;
+    wctx.fillRect(0, 0, width, height);
+    wctx.globalCompositeOperation = 'destination-in';
+    wctx.drawImage(smoothMask, 0, 0, width, height);
+    wctx.globalCompositeOperation = 'source-over';
+  }
 
   const shadowPeak = shadeCssColour(deboss.bandColour, shade.shadowShade);
   const shadowFill = shade.shadowBlendToRecess > 0
@@ -512,6 +533,7 @@ export function applyEmbossFromMask(
   height: number,
   emboss: DebossOptions,
   _metrics: EngravedMetrics,
+  colourSource?: CanvasImageSource,
 ): void {
   const surface = embossSurfaceOptions(emboss);
   const bandColour = surface.bandColour;
@@ -550,11 +572,18 @@ export function applyEmbossFromMask(
   const fctx = faceLayer.getContext('2d');
   if (!fctx) return;
 
-  fctx.fillStyle = faceFill;
-  fctx.fillRect(0, 0, width, height);
-  fctx.globalCompositeOperation = 'destination-in';
-  fctx.drawImage(smoothMask, 0, 0, width, height);
-  fctx.globalCompositeOperation = 'source-over';
+  if (colourSource) {
+    fctx.drawImage(colourSource, 0, 0, width, height);
+    fctx.globalCompositeOperation = 'destination-in';
+    fctx.drawImage(smoothMask, 0, 0, width, height);
+    fctx.globalCompositeOperation = 'source-over';
+  } else {
+    fctx.fillStyle = faceFill;
+    fctx.fillRect(0, 0, width, height);
+    fctx.globalCompositeOperation = 'destination-in';
+    fctx.drawImage(smoothMask, 0, 0, width, height);
+    fctx.globalCompositeOperation = 'source-over';
+  }
 
   if (shade.lightBand) {
     const innerShade = innerEmbossRim(
@@ -704,7 +733,9 @@ export function renderTextMaskCanvas(
   ctx.textBaseline = 'middle';
   ctx.textAlign = textAlign;
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(obj.text || 'Text', x, y);
+  const label = draftTextForRender(obj.text);
+  if (!label) return canvas;
+  ctx.fillText(label, x, y);
   if (ss === 1) return canvas;
   return prepareDebossMask(canvas, width, height, 1) || canvas;
 }
@@ -727,10 +758,13 @@ export function renderEngravedTextCanvas(
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  const label = draftTextForRender(obj.text);
   const size = Math.max(12, obj.fontSize || 48);
   const { x, y, textAlign } = textLayoutMetrics({ ...obj, width, height });
   const font = `${size}px ${cssFontFamily(obj.fontFamily)}`;
   const fill = obj.fill || '#111111';
+
+  if (!label) return canvas;
 
   const useRelief = Boolean(obj.engravedDepth);
   if (!useRelief) {
@@ -738,11 +772,11 @@ export function renderEngravedTextCanvas(
     ctx.textBaseline = 'middle';
     ctx.textAlign = textAlign;
     ctx.fillStyle = fill;
-    ctx.fillText(obj.text || 'Text', x, y);
+    ctx.fillText(label, x, y);
     return canvas;
   }
 
-  const mask = renderTextMaskCanvas({ ...obj, width, height });
+  const mask = renderTextMaskCanvas({ ...obj, width, height, text: label });
   if (!mask || !band?.bandColour) return canvas;
   const ref = referenceSize ?? Math.max(height, size * 4, 600);
   const metrics = engravedMetricsForSize(ref);

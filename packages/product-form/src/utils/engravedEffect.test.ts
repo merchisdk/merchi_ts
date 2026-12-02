@@ -9,8 +9,11 @@ import {
   raisedColour,
   resolveEmbossFaceColour,
   recessColour,
+  draftTextForRender,
+  isBlankDraftText,
   shadeCssColour,
 } from './engravedEffect';
+import { debossOptionsForObject } from './draftTemplates';
 import { knockoutBindingForFields, resolveKnockoutRelief } from './imageKnockout';
 
 test('resolveKnockoutRelief back-compat and relief', () => {
@@ -39,6 +42,62 @@ test('raisedColour lightens band like recessColour darkens', () => {
   const band = '#cc0000';
   expect(parseCssHexColour(recessColour({ bandColour: band }))!.r).toBeLessThan(204);
   expect(parseCssHexColour(raisedColour({ bandColour: band }))!.r).toBeGreaterThan(204);
+});
+
+test('recessColour uses distinct fill with light band influence', () => {
+  const band = '#2f5fd0';
+  const bandOnly = parseCssHexColour(recessColour({ bandColour: band }))!;
+  const withWhite = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: '#ffffff' }),
+  )!;
+  const withRed = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: '#cc0000' }),
+  )!;
+  expect(withWhite.r).toBeGreaterThan(bandOnly.r);
+  expect(withWhite.g).toBeGreaterThan(bandOnly.g);
+  expect(withWhite.b).toBeGreaterThan(bandOnly.b);
+  expect(withRed.r).toBeGreaterThan(bandOnly.r);
+  expect(withRed.g).toBeLessThan(bandOnly.g);
+});
+
+test('recessColour insideBlend override shifts toward fill hint', () => {
+  const band = '#2f5fd0';
+  const subtle = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: '#ffdd00', insideBlend: 0.4 }),
+  )!;
+  const strong = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: '#ffdd00', insideBlend: 0.95 }),
+  )!;
+  expect(strong.g).toBeGreaterThan(subtle.g);
+  expect(strong.r).toBeGreaterThan(subtle.r);
+});
+
+test('debossOptionsForObject reads knockout insideBlend from field binding', () => {
+  const state = {
+    width: 1000,
+    height: 500,
+    objects: [{ type: 'rect' as const, fill: '#2f5fd0', x: 0, y: 0, width: 1000, height: 500 }],
+  };
+  const template = {
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'text_fill',
+        targetFieldId: 3,
+        knockout: { engravedDepth: true, insideBlend: 0.62 },
+      }],
+    },
+  };
+  const obj = {
+    type: 'text' as const,
+    fill: '#ffffff',
+    merchiFieldId: 3,
+    colourFieldId: 2,
+  };
+  expect(debossOptionsForObject(state as any, obj as any, template)).toMatchObject({
+    insideColourHint: '#ffffff',
+    insideBlend: 0.62,
+  });
 });
 
 test('embossShadingForBand uses lighter drop shadow alpha on white bands', () => {
@@ -96,6 +155,13 @@ test('debossShadingForBand softens shadow on dark bands', () => {
   expect(white.shadowOpacityScale).toBeGreaterThan(red.shadowOpacityScale);
   expect(red.shadowBlurScale).toBeGreaterThan(white.shadowBlurScale);
   expect(red.shadowBlendToRecess).toBeGreaterThan(0);
+});
+
+test('bound text placeholders are empty for render paths', () => {
+  expect(isBlankDraftText('')).toBe(true);
+  expect(isBlankDraftText('   ')).toBe(true);
+  expect(draftTextForRender('Text')).toBe('Text');
+  expect(draftTextForRender(undefined)).toBe('');
 });
 
 test('knockoutBindingForFields matches target field not just first colour binding', () => {

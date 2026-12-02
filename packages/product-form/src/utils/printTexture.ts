@@ -214,7 +214,7 @@ function drawObject(
       const raster = rasterText(
         { ...obj, engravedDepth: true, knockoutRelief: options.relief },
         referenceHeight,
-        state ? debossOptionsForObject(state, obj) : undefined,
+        state ? debossOptionsForObject(state, obj, template) : undefined,
         engravedReliefForObject(obj, template),
       );
       if (raster) {

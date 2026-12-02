@@ -285,6 +285,35 @@ test('seedOrSyncCanvas places linked fields and updates content only', () => {
   expect(syncedText.x + syncedText.width / 2).toBeCloseTo(movedCenter);
 });
 
+test('seedOrSyncCanvas clears bound text when variation value is empty', () => {
+  const template = {
+    width: 1000,
+    height: 1000,
+    editedByVariationFields: [{ id: 1 }],
+  };
+  const withPlaceholder = seedOrSyncCanvas({
+    width: 1000,
+    height: 1000,
+    objects: [{
+      id: 't1',
+      type: 'text',
+      merchiFieldId: 1,
+      text: 'Text',
+      x: 100,
+      y: 100,
+      width: 240,
+      height: 80,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+    }],
+  }, template, [
+    { variationField: { id: 1, fieldType: FieldType.TEXT_INPUT }, value: '' },
+  ]);
+  const text = withPlaceholder.objects.find((o) => o.merchiFieldId === 1)!;
+  expect(text.text).toBe('');
+});
+
 test('seedOrSyncCanvas keeps a customer text box and restores saved textStyle', () => {
   const template = {
     width: 1000,

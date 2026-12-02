@@ -138,10 +138,11 @@ export function renderKnockoutCanvas(
       fill,
       relief === 'emboss' ? 'emboss' : 'deboss',
     );
+    const colourSource = options?.keepImageColours ? source : undefined;
     if (relief === 'emboss') {
-      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics);
+      applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics, colourSource);
     } else {
-      applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics);
+      applyDebossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics, colourSource);
     }
   } else if (relief !== 'flat') {
     ctx.fillStyle = fill || '#111111';
@@ -232,5 +233,7 @@ export function knockoutOptionsFromObject(
     engravedDepth: hasRelief ? true : engravedDepth,
     relief,
     colourMode,
+    insideBlend: fromBinding?.insideBlend ?? defaults.insideBlend,
+    keepImageColours: fromBinding?.keepImageColours ?? defaults.keepImageColours,
   };
 }
