@@ -102,26 +102,33 @@ test('visibleTemplatesForGroup uses independent and group selections', () => {
 test('visibleTemplatesForGroup sorts outside before inside then by id', () => {
   const halfInch = 7101;
   const insideYes = 7102;
+  const fullInch = 7103;
+  const quarterInch = 9992;
+  const threeQuarterInch = 9991;
   const requiresHalfInside = [{ id: halfInch }, { id: insideYes }];
   const requiresHalf = [{ id: halfInch }];
+  const requiresFull = [{ id: fullInch }];
+  const requiresFullInside = [{ id: fullInch }, { id: insideYes }];
+  const requiresQuarter = [{ id: quarterInch }];
+  const requiresQuarterInside = [{ id: quarterInch }, { id: insideYes }];
+  const requiresThreeQuarter = [{ id: threeQuarterInch }];
+  const requiresThreeQuarterInside = [{ id: threeQuarterInch }, { id: insideYes }];
   const draftTemplates = [
-    { id: 3849, name: 'Inside 1 inch', selectedByVariationFieldOptions: requiresHalfInside },
-    { id: 3844, name: 'Outside 3/4 inch', selectedByVariationFieldOptions: [{ id: 9991 }] },
+    { id: 3849, name: 'Inside 1 inch', selectedByVariationFieldOptions: requiresFullInside },
+    { id: 3844, name: 'Outside 3/4 inch', selectedByVariationFieldOptions: requiresThreeQuarter },
     { id: 3846, name: 'Inside 1/2 inch', selectedByVariationFieldOptions: requiresHalfInside },
-    { id: 3847, name: 'Inside 1/4 inch', selectedByVariationFieldOptions: [{ id: 9992 }] },
-    { id: 3845, name: 'Outside 1 inch', selectedByVariationFieldOptions: requiresHalf },
-    { id: 3843, name: 'Outside 1/4 inch', selectedByVariationFieldOptions: [{ id: 9992 }] },
-    { id: 3842, name: 'Outside 1/2 inch', selectedByVariationFieldOptions: requiresHalfInside },
-    { id: 3848, name: 'Inside 3/4 inch', selectedByVariationFieldOptions: [{ id: 9991 }] },
+    { id: 3847, name: 'Inside 1/4 inch', selectedByVariationFieldOptions: requiresQuarterInside },
+    { id: 3845, name: 'Outside 1 inch', selectedByVariationFieldOptions: requiresFull },
+    { id: 3843, name: 'Outside 1/4 inch', selectedByVariationFieldOptions: requiresQuarter },
+    { id: 3842, name: 'Outside 1/2 inch', selectedByVariationFieldOptions: requiresHalf },
+    { id: 3848, name: 'Inside 3/4 inch', selectedByVariationFieldOptions: requiresThreeQuarterInside },
   ];
   const product = { draftTemplates };
   const apiOrder = draftTemplates.map((template) => template.id);
   const variations = [{ value: `${halfInch},${insideYes}` }];
   expect(visibleTemplatesForGroup(product, variations, []).map((t: any) => t.id)).toEqual([
     3842,
-    3845,
     3846,
-    3849,
   ]);
   expect(product.draftTemplates.map((template: any) => template.id)).toEqual(apiOrder);
 });

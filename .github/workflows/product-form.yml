@@ -6,12 +6,14 @@ on:
       - packages/product-form/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - .github/workflows/product-form.yml
   push:
     branches: [main]
     paths:
       - packages/product-form/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - .github/workflows/product-form.yml
 
 permissions:
   contents: read
@@ -34,6 +36,10 @@ jobs:
       - name: Unit tests
         working-directory: packages/product-form
         run: npx --yes react-scripts@5.0.1 test --watchAll=false --roots "<rootDir>/src"
+      - name: Build SDK for DOM tests
+        run: pnpm --filter @merchi/sdk build
       - name: DOM tests
         working-directory: packages/product-form
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}/artifacts
         run: pnpm run test:dom

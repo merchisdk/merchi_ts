@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tests=(
   test/contact-form.test.mjs
+  test/draft-cta-hydration.test.mjs
   test/engraved-edge-segment.test.mjs
   test/knockout-artifacts.test.mjs
   test/knockout-colour-artifacts.test.mjs
