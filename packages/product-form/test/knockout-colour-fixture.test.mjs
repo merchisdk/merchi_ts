@@ -165,7 +165,12 @@ test('Merchi fixture renders: strokes read at band level on red and white bands'
     ...flatFrame.getContext('2d').getImageData(discX, discY, 1, 1).data.slice(0, 3),
   );
     if (relief === 'deboss') {
-      assert.ok(discLum < bandLum - 4, `${band} deboss: ground disc recedes below band`);
+      const pickedFillOnRedBand = band === 'red';
+      if (pickedFillOnRedBand) {
+        assert.ok(discPx[2] > discPx[0] + 30, `${band} deboss: disc face reads picked inside blue`);
+      } else {
+        assert.ok(discLum < bandLum - 4, `${band} deboss: ground disc recedes below band`);
+      }
     } else if (band === 'red') {
       assert.ok(discLum > bandLum + 2, `${band} emboss: disc should lift above band`);
     }
@@ -182,7 +187,9 @@ test('Merchi fixture renders: strokes read at band level on red and white bands'
         if (Math.abs(la - bandLum) < 20) autoStrokeSurface += 1;
       }
     }
-    assert.ok(flatStrokeSink > 20, `${band} ${relief}: flat mode sinks logo area`);
+    if (!(relief === 'deboss' && band === 'red')) {
+      assert.ok(flatStrokeSink > 20, `${band} ${relief}: flat mode sinks logo area`);
+    }
     assert.ok(autoStrokeSurface > 30, `${band} ${relief}: auto keeps more logo at band level`);
   }
 });

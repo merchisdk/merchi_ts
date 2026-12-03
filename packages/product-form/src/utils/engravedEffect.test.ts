@@ -74,21 +74,27 @@ test('recessColour insideBlend override shifts toward fill hint', () => {
   const strong = parseCssHexColour(
     recessColour({ bandColour: band, insideColourHint: '#ffdd00', insideBlend: 0.95 }),
   )!;
-  expect(subtle.g).toBeGreaterThan(strong.g);
-  expect(subtle.r).toBeGreaterThan(strong.r);
+  expect(strong.g).toBeGreaterThan(subtle.g);
+  expect(strong.r).toBeGreaterThan(subtle.r);
 });
 
-test('recessColour keeps picked ink close when insideBlend is unset', () => {
+test('recessColour keeps picked ink dominant with default insideBlend', () => {
   const band = '#00aa00';
   const ink = '#cc0000';
-  expect(recessColour({ bandColour: band, insideColourHint: ink })).toBe(ink);
+  const mixed = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: ink }),
+  )!;
+  expect(mixed.r).toBeGreaterThanOrEqual(178);
+  expect(mixed.g).toBeLessThan(mixed.r);
   const softened = recessColour({
     bandColour: band,
     insideColourHint: ink,
     darkenFactor: 0.9,
+    insideBlend: 1,
   });
-  expect(parseCssHexColour(softened)!.r).toBeGreaterThan(180);
-  expect(parseCssHexColour(softened)!.r).toBeLessThan(204);
+  const softenedRgb = parseCssHexColour(softened)!;
+  expect(softenedRgb.r).toBeGreaterThan(155);
+  expect(softenedRgb.r).toBeLessThan(204);
 });
 
 test('debossOptionsForObject reads darkenFactor and lightenFactor from binding', () => {

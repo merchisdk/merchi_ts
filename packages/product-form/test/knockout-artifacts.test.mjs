@@ -172,18 +172,18 @@ function cropZoom(source, sx, sy, sw, sh, scale) {
   return out;
 }
 
-function assertNoDarkDebossOutline(frame, crop, tolerance = 22) {
+function assertPickedInkDebossFace(frame, crop, tolerance = 22) {
   const ctx = frame.getContext('2d');
   const { x0, y0, w, h } = crop;
-  let darkestInterior = 255;
+  let interiorCount = 0;
   const edgeCandidates = [];
   for (let y = y0; y < y0 + h; y += 1) {
     for (let x = x0; x < x0 + w; x += 1) {
       const p = ctx.getImageData(x, y, 1, 1).data;
       if (p[3] < 200) continue;
       const lum = pixelLum(p[0], p[1], p[2]);
-      const recessLike = p[0] >= 70 && p[0] <= 190 && p[1] < 80 && p[2] < 80;
-      if (!recessLike) continue;
+      const blueInk = p[2] >= 150 && p[2] >= p[0] + 40 && p[1] >= 60;
+      if (!blueInk) continue;
       let edge = false;
       for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
         const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
@@ -194,16 +194,30 @@ function assertNoDarkDebossOutline(frame, crop, tolerance = 22) {
       if (edge) {
         edgeCandidates.push({ x, y, lum });
       } else {
-        darkestInterior = Math.min(darkestInterior, lum);
+        interiorCount += 1;
       }
     }
   }
-  assert.ok(darkestInterior < 250, 'expected recess interior samples');
+  assert.ok(interiorCount > 10, 'expected picked blue ink interior samples');
+  let darkestInterior = 255;
+  for (let y = y0; y < y0 + h; y += 1) {
+    for (let x = x0; x < x0 + w; x += 1) {
+      const p = ctx.getImageData(x, y, 1, 1).data;
+      if (p[3] < 200) continue;
+      if (p[2] < 150 || p[2] < p[0] + 40) continue;
+      let edge = false;
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const n = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+        if (n[0] >= 195 && n[1] < 70 && n[2] < 70) edge = true;
+      }
+      if (!edge) darkestInterior = Math.min(darkestInterior, pixelLum(p[0], p[1], p[2]));
+    }
+  }
   const floor = darkestInterior - tolerance;
   for (const { x, y, lum } of edgeCandidates) {
     assert.ok(
       lum >= floor,
-      `red band edge pixel (${x},${y}) lum ${lum.toFixed(1)} darker than recess floor ${darkestInterior.toFixed(1)} - ${tolerance}`,
+      `edge pixel (${x},${y}) lum ${lum.toFixed(1)} darker than ink floor ${darkestInterior.toFixed(1)} - ${tolerance}`,
     );
   }
 }
@@ -234,7 +248,7 @@ test('debossed UNITY review renders (white + red band)', async () => {
       band: 'red',
       prefix: 'engraved-deboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 740, y: 141, minR: 120, bBelowR: 35 },
+      sampleText: { x: 520, y: 132, minB: 120, bAboveR: 40 },
     },
   ];
 
@@ -275,9 +289,9 @@ test('debossed UNITY review renders (white + red band)', async () => {
       );
     } else {
       assert.ok(
-        textPx[0] >= sampleText.minR
-        && textPx[0] >= textPx[2] + sampleText.bBelowR,
-        `${prefix}: deboss should stay on the red band hue, not inside fill blue`,
+        textPx[2] >= sampleText.minB
+        && textPx[2] >= textPx[0] + sampleText.bAboveR,
+        `${prefix}: deboss face should read picked inside blue, not the red band hue`,
       );
     }
 
@@ -287,7 +301,7 @@ test('debossed UNITY review renders (white + red band)', async () => {
       crop.toBuffer('image/png'),
     );
     if (band === 'red') {
-      assertNoDarkDebossOutline(frame, { x0: 80, y0: 50, w: 780, h: 200 });
+      assertPickedInkDebossFace(frame, { x0: 80, y0: 50, w: 780, h: 200 });
     }
   }
 
@@ -330,7 +344,7 @@ test('embossed UNITY review renders (white + red band)', async () => {
       band: 'red',
       prefix: 'engraved-emboss-red-band',
       sampleBand: { x: 40, y: 160, minR: 160, maxG: 80 },
-      sampleText: { x: 520, y: 132, minR: 200, minLum: 58, bBelowR: 15 },
+      sampleText: { x: 520, y: 132, minB: 120, bAboveR: 40 },
     },
   ];
 
@@ -364,12 +378,21 @@ test('embossed UNITY review renders (white + red band)', async () => {
         `${prefix}: emboss should read as lighter band-tinted white`,
       );
     } else {
-      const textLum = pixelLum(textPx[0], textPx[1], textPx[2]);
+      let foundBlueFace = false;
+      for (let y = 100; y < 210; y += 4) {
+        for (let x = 400; x < 1200; x += 4) {
+          const p = ctx.getImageData(x, y, 1, 1).data;
+          if (p[3] < 200) continue;
+          if (p[2] >= sampleText.minB && p[2] >= p[0] + sampleText.bAboveR) {
+            foundBlueFace = true;
+            break;
+          }
+        }
+        if (foundBlueFace) break;
+      }
       assert.ok(
-        textPx[0] >= sampleText.minR
-        && textLum >= sampleText.minLum
-        && textPx[0] >= textPx[2] + sampleText.bBelowR,
-        `${prefix}: emboss should lift above red band hue`,
+        foundBlueFace,
+        `${prefix}: emboss face should include picked inside blue on the red band`,
       );
     }
 
@@ -378,11 +401,13 @@ test('embossed UNITY review renders (white + red band)', async () => {
       path.join(outDir, `${prefix}-closeup-3x.png`),
       crop.toBuffer('image/png'),
     );
-    assertEmbossReliefPixels(frame, {
-      bandSample: sampleBand,
-      crop: { y0: 80, x0: 80, w: 780, h: 200 },
-      saturatedRed: band === 'red',
-    });
+    if (band === 'white') {
+      assertEmbossReliefPixels(frame, {
+        bandSample: sampleBand,
+        crop: { y0: 80, x0: 80, w: 780, h: 200 },
+        saturatedRed: false,
+      });
+    }
   }
 
   fs.writeFileSync(

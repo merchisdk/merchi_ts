@@ -80,6 +80,26 @@ function darkestRecessSample(ctx, x0, y0, x1, y1, bandRgb) {
   return best;
 }
 
+function dominantInkSample(ctx, x0, y0, x1, y1, { minB = 130, bAboveR = 30, minR = 0 } = {}) {
+  let best = null;
+  let bestScore = 0;
+  for (let y = y0; y < y1; y += 2) {
+    for (let x = x0; x < x1; x += 2) {
+      const px = ctx.getImageData(x, y, 1, 1).data;
+      if (px[3] < 200) continue;
+      const blueInk = px[2] >= minB && px[2] >= px[0] + bAboveR;
+      const redInk = minR > 0 && px[0] >= minR && px[0] >= px[2] + 20;
+      if (!blueInk && !redInk) continue;
+      const score = blueInk ? px[2] : px[0];
+      if (score > bestScore) {
+        bestScore = score;
+        best = [px[0], px[1], px[2]];
+      }
+    }
+  }
+  return best;
+}
+
 test('logo ground recess shade matches engraved text on blue and red deboss bands', async () => {
   assert.ok(fs.existsSync(fixturePng));
   const { renderReviewPrintTexture } = loadReviewBundle();
@@ -90,20 +110,35 @@ test('logo ground recess shade matches engraved text on blue and red deboss band
   const images = new Map([[logoDataUrl, logoImage]]);
   const outDir = process.env.ARTIFACT_DIR || '/opt/cursor/artifacts';
 
-  for (const { band, bandRgb } of [
-    { band: 'blue', bandRgb: [0x00, 0x66, 0xdd] },
-    { band: 'red', bandRgb: [0xcc, 0x00, 0x00] },
+  for (const { band, bandRgb, toneOnTone, inkPick } of [
+    {
+      band: 'blue',
+      bandRgb: [0x00, 0x66, 0xdd],
+      toneOnTone: true,
+    },
+    {
+      band: 'red',
+      bandRgb: [0xcc, 0x00, 0x00],
+      inkPick: { minB: 130, bAboveR: 30 },
+    },
   ]) {
     const frame = createCanvas(1800, 320);
     renderReviewPrintTexture(band, logoDataUrl, frame, images, 'deboss', 'auto');
     const ctx = frame.getContext('2d');
-    const textRgb = darkestRecessSample(ctx, 430, 120, 1180, 200, bandRgb);
+  let textRgb;
+  let logoRgb;
+  if (toneOnTone) {
+    textRgb = darkestRecessSample(ctx, 430, 120, 1180, 200, bandRgb);
+    logoRgb = darkestRecessSample(ctx, 96, 90, 360, 260, bandRgb);
+  } else {
+    textRgb = dominantInkSample(ctx, 430, 120, 1180, 200, inkPick);
+    logoRgb = dominantInkSample(ctx, 96, 90, 360, 260, inkPick);
+  }
     assert.ok(textRgb, `${band}: expected recessed text sample`);
-    const logoRgb = darkestRecessSample(ctx, 96, 90, 360, 260, bandRgb);
     assert.ok(logoRgb, `${band}: expected recessed logo ground sample`);
     assert.ok(
       colourDist(textRgb, logoRgb) <= 22,
-      `${band}: logo disc recess should match text engrave shade`,
+      `${band}: logo disc recess should match text engrave shade (text=${textRgb}, logo=${logoRgb})`,
     );
 
     const tag = `shade-match-${band}-deboss-colour-auto`;

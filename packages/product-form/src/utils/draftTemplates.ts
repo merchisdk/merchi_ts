@@ -1447,8 +1447,11 @@ export function debossOptionsForObject(
     const fromKnockout = template
       ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId)
       : undefined;
-    if (dualLayerHint && Number.isFinite(Number(fromKnockout?.insideBlend))) {
-      insideBlend = Number(fromKnockout!.insideBlend);
+    if (dualLayerHint) {
+      const fromBinding = fromKnockout?.insideBlend;
+      insideBlend = Number.isFinite(Number(fromBinding))
+        ? Number(fromBinding)
+        : DEFAULT_DEBOSS_INSIDE_BLEND;
     }
     if (Number.isFinite(Number(fromKnockout?.darkenFactor))) {
       darkenFactor = Number(fromKnockout.darkenFactor);

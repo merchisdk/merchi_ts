@@ -1,5 +1,10 @@
 import { FieldType } from './types';
-import { embossFaceColour, recessColour, resolveEmbossFaceColour } from './engravedEffect';
+import {
+  embossFaceColour,
+  parseCssHexColour,
+  recessColour,
+  resolveEmbossFaceColour,
+} from './engravedEffect';
 import {
   buildKnockoutMaskAlphas,
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
@@ -351,7 +356,9 @@ test('knockoutEngravedSurface uses fill as deboss hint in auto colour mode', () 
     'deboss',
   );
   expect(surface.insideColourHint).toBe('#cc0000');
-  expect(recessColour(surface)).toBe('#cc0000');
+  const face = parseCssHexColour(recessColour(surface))!;
+  expect(face.r).toBeGreaterThanOrEqual(178);
+  expect(face.g).toBeLessThan(90);
 });
 
 test('knockoutOptionsForRender supplies picked fill for image_fill deboss', () => {
