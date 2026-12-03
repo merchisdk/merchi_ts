@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tests=(
+  test/band-colour-sample.test.mjs
   test/contact-form.test.mjs
   test/draft-cta-hydration.test.mjs
   test/engraved-edge-segment.test.mjs
