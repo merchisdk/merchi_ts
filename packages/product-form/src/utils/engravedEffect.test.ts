@@ -1,10 +1,13 @@
 import {
   applyDebossFromMask,
   bandLuminance,
+  countDebossRimPixels,
+  debossInsetRimWidthPx,
   debossShadingForBand,
   embossShadingForBand,
   engravedMetricsForSize,
   parseCssHexColour,
+  prepareDebossMask,
   embossFaceColour,
   embossSurfaceOptions,
   raisedColour,
@@ -337,6 +340,69 @@ test('applyDebossFromMask keeps ink red on a green band in the letter interior',
   expect(px[3]).toBeGreaterThan(200);
   expect(px[0]).toBeGreaterThan(170);
   expect(px[1]).toBeLessThan(80);
+});
+
+test('countDebossRimPixels finds antialiased edge band on prepared mask', () => {
+  if (typeof document === 'undefined') return;
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('2d')) return;
+  const w = 120;
+  const h = 60;
+  const mask = document.createElement('canvas');
+  mask.width = w;
+  mask.height = h;
+  const mctx = mask.getContext('2d');
+  if (!mctx) return;
+  mctx.fillStyle = '#ffffff';
+  mctx.fillRect(20, 10, 80, 40);
+  const smooth = prepareDebossMask(mask, w, h);
+  expect(smooth).not.toBeNull();
+  const data = smooth!.getContext('2d')!.getImageData(0, 0, w, h);
+  expect(countDebossRimPixels(data)).toBeGreaterThan(150);
+});
+
+test('debossInsetRimWidthPx scales with render size', () => {
+  expect(debossInsetRimWidthPx(600)).toBeCloseTo(3, 1);
+  expect(debossInsetRimWidthPx(3694)).toBeGreaterThan(15);
+});
+
+test('applyDebossFromMask darkens swirl band pixels on the face', () => {
+  if (typeof document === 'undefined') return;
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('2d')) return;
+  const w = 60;
+  const h = 40;
+  const source = document.createElement('canvas');
+  source.width = w;
+  source.height = h;
+  const sctx = source.getContext('2d');
+  if (!sctx) return;
+  sctx.fillStyle = '#ffcc00';
+  sctx.fillRect(0, 0, w, h);
+  const mask = document.createElement('canvas');
+  mask.width = w;
+  mask.height = h;
+  const mctx = mask.getContext('2d');
+  if (!mctx) return;
+  mctx.fillStyle = '#ffffff';
+  mctx.fillRect(10, 8, 40, 24);
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (!ctx) return;
+  applyDebossFromMask(
+    ctx,
+    mask,
+    w,
+    h,
+    { bandColour: '#ffcc00', darkenFactor: 0.82 },
+    engravedMetricsForSize(h),
+    source,
+  );
+  const sample = ctx.getImageData(30, 20, 1, 1).data;
+  expect(sample[0]).toBeLessThan(250);
+  expect(sample[0]).toBeLessThan(sctx.getImageData(30, 20, 1, 1).data[0]);
 });
 
 test('knockoutBindingForFields matches target field not just first colour binding', () => {

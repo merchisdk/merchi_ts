@@ -33,6 +33,16 @@ export interface PrintTextureHooks {
   legacy193TextEngrave?: boolean;
 }
 
+export interface PrintTextureDrawOptions {
+  mirrorBodyFill?: boolean;
+  /** Transpose band fill so artboard length follows cylindrical u on inside print UVs. */
+  transposeBodyFill?: boolean;
+  /** When set, paints this state's band fill instead of the print template state. */
+  bodyFillState?: DraftCanvasState | null;
+  template?: any;
+  hooks?: PrintTextureHooks;
+}
+
 export interface PrintDrawContext {
   save(): void;
   restore(): void;
@@ -100,6 +110,38 @@ export function textureSize(area: PrintFrame, maxEdge = 1024): {
   };
 }
 
+function drawBandFillPattern(
+  ctx: PrintDrawContext,
+  pattern: CanvasImageSource,
+  area: PrintFrame,
+  destWidth: number,
+  destHeight: number,
+  options?: { mirrorBodyFill?: boolean; transposeBodyFill?: boolean },
+): void {
+  ctx.save();
+  const scaleX = destWidth / Math.max(area.width, 1);
+  const scaleY = destHeight / Math.max(area.height, 1);
+  if (options?.mirrorBodyFill && options?.transposeBodyFill) {
+    ctx.translate(destWidth, destHeight);
+    ctx.scale(-scaleY, -scaleX);
+    ctx.translate(-area.y, -area.x);
+    const pat = pattern as HTMLCanvasElement;
+    ctx.drawImage(pattern, 0, 0, pat.width, pat.height);
+  } else if (options?.mirrorBodyFill) {
+    ctx.translate(destWidth, 0);
+    ctx.scale(-scaleX, scaleY);
+    ctx.translate(-area.x, -area.y);
+    const pat = pattern as HTMLCanvasElement;
+    ctx.drawImage(pattern, 0, 0, pat.width, pat.height);
+  } else {
+    ctx.scale(scaleX, scaleY);
+    ctx.translate(-area.x, -area.y);
+    const pat = pattern as HTMLCanvasElement;
+    ctx.drawImage(pattern, 0, 0, pat.width, pat.height);
+  }
+  ctx.restore();
+}
+
 export function drawBodyFillTexture(
   ctx: PrintDrawContext,
   state: DraftCanvasState | null | undefined,
@@ -107,25 +149,14 @@ export function drawBodyFillTexture(
   destWidth: number,
   destHeight: number,
   background?: string,
-  options?: { mirrorBodyFill?: boolean },
+  options?: { mirrorBodyFill?: boolean; transposeBodyFill?: boolean },
 ): void {
   ctx.clearRect(0, 0, destWidth, destHeight);
   ctx.fillStyle = background || bodyColourFromDesign(state);
   ctx.fillRect(0, 0, destWidth, destHeight);
   const pattern = paintBodyFillTexture(state);
   if (!pattern) return;
-  ctx.save();
-  const scaleX = destWidth / Math.max(area.width, 1);
-  const scaleY = destHeight / Math.max(area.height, 1);
-  if (options?.mirrorBodyFill) {
-    ctx.translate(destWidth, 0);
-    ctx.scale(-scaleX, scaleY);
-  } else {
-    ctx.scale(scaleX, scaleY);
-  }
-  ctx.translate(-area.x, -area.y);
-  ctx.drawImage(pattern, 0, 0, pattern.width, pattern.height);
-  ctx.restore();
+  drawBandFillPattern(ctx, pattern, area, destWidth, destHeight, options);
 }
 
 export function bodyColourFromDesign(
@@ -146,7 +177,7 @@ export function bodyColourFromDesign(
   return '#f4f4f5';
 }
 
-export function   drawPrintTexture(
+export function drawPrintTexture(
   ctx: PrintDrawContext,
   state: DraftCanvasState | null | undefined,
   area: PrintFrame,
@@ -154,7 +185,7 @@ export function   drawPrintTexture(
   destWidth: number,
   destHeight: number,
   background?: string,
-  options?: { mirrorBodyFill?: boolean; template?: any; hooks?: PrintTextureHooks },
+  options?: PrintTextureDrawOptions,
 ): void {
   const hooks = options?.hooks;
   const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
@@ -162,22 +193,13 @@ export function   drawPrintTexture(
   ctx.clearRect(0, 0, destWidth, destHeight);
   ctx.fillStyle = background || bodyColourFromDesign(state);
   ctx.fillRect(0, 0, destWidth, destHeight);
-  const pattern = paintBodyFillTexture(state);
+  const fillState = options?.bodyFillState ?? state;
+  const pattern = paintBodyFillTexture(fillState);
   if (pattern) {
-    ctx.save();
-    const scaleX = destWidth / Math.max(area.width, 1);
-    const scaleY = destHeight / Math.max(area.height, 1);
-    // The inside UV is mirrored so text reads correctly. Flip only the band
-    // colour so a segment sits on the same side of the band as the outside.
-    if (options?.mirrorBodyFill) {
-      ctx.translate(destWidth, 0);
-      ctx.scale(-scaleX, scaleY);
-    } else {
-      ctx.scale(scaleX, scaleY);
-    }
-    ctx.translate(-area.x, -area.y);
-    ctx.drawImage(pattern, 0, 0, pattern.width, pattern.height);
-    ctx.restore();
+    drawBandFillPattern(ctx, pattern, area, destWidth, destHeight, {
+      mirrorBodyFill: options?.mirrorBodyFill,
+      transposeBodyFill: options?.transposeBodyFill,
+    });
   }
   ctx.save();
   ctx.scale(destWidth / Math.max(area.width, 1), destHeight / Math.max(area.height, 1));

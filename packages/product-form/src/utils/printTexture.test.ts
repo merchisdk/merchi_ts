@@ -239,6 +239,54 @@ test('drawBodyFillTexture mirrors multi-colour fill without print objects', () =
   expect(calls.some((call) => call[0] === 'fillText')).toBe(false);
 });
 
+test('inside print transposes outside band fill for cylindrical mapping', () => {
+  const calls: unknown[][] = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '#000000',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: () => calls.push(['save']),
+    restore: () => calls.push(['restore']),
+    scale: (x: number, y: number) => calls.push(['scale', x, y]),
+    translate: (x: number, y: number) => calls.push(['translate', x, y]),
+    rotate: () => calls.push(['rotate']),
+    clearRect: () => calls.push(['clear']),
+    fillRect: () => calls.push(['fillRect']),
+    fillText: () => undefined,
+    drawImage: () => calls.push(['drawImage']),
+  };
+  const area = { x: 0, y: 0, width: 800, height: 200 };
+  drawPrintTexture(ctx, state({
+    width: 800,
+    height: 200,
+    objects: [{
+      id: 'swirl',
+      type: 'rect',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 200,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      fill: '#aabbcc',
+      fillStyle: 'swirl',
+      fills: ['#ffee00', '#2244cc'],
+    }],
+  }), area, new Map(), 400, 100, '#ffffff', {
+    mirrorBodyFill: true,
+    transposeBodyFill: true,
+  });
+  expect(calls).toContainEqual(['translate', 400, 100]);
+  expect(calls.filter((call) => call[0] === 'scale' && call[1] === -0.5 && call[2] === -0.5).length).toBeGreaterThan(0);
+  expect(calls.some((call) => call[0] === 'drawImage')).toBe(true);
+});
+
 test('inside body colour is flipped and the lettering is not', () => {
   const calls: unknown[][] = [];
   const ctx = {

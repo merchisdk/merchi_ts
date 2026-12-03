@@ -81,6 +81,7 @@ export function renderKnockoutMaskCanvas(
     relief,
     colourMode,
     whiteThreshold: threshold,
+    keepImageColours: options?.keepImageColours,
   });
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, source.width);

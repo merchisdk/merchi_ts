@@ -277,6 +277,32 @@ function darkestRecessFloorLum(recessRgb: { r: number; g: number; b: number }): 
 
 const DEBOSS_FACE_RESTORE_ALPHA = 232;
 
+/** Pixels inside the knockout mask that keep rim shading (mask alpha below face restore). */
+export function countDebossRimPixels(mask: ImageData): number {
+  const data = mask.data;
+  let count = 0;
+  for (let offset = 3; offset < data.length; offset += 4) {
+    const alpha = data[offset];
+    if (alpha >= 8 && alpha < DEBOSS_FACE_RESTORE_ALPHA) count += 1;
+  }
+  return count;
+}
+
+/** Inset rim width in px at the 600px band reference (scaled per render size). */
+export function debossInsetRimWidthPx(referenceSize: number): number {
+  const ref = Math.max(24, referenceSize);
+  return Math.max(1.5, (3 * ref) / 600);
+}
+
+function scaleRgbChannels(data: Uint8ClampedArray, factor: number): void {
+  for (let offset = 0; offset < data.length; offset += 4) {
+    if (data[offset + 3] < 4) continue;
+    data[offset] = clampByte(data[offset] * factor);
+    data[offset + 1] = clampByte(data[offset + 1] * factor);
+    data[offset + 2] = clampByte(data[offset + 2] * factor);
+  }
+}
+
 /** Keep recessed face pixels before edge shading; rims keep multiply/highlight. */
 function restoreDebossFaceInterior(
   wctx: CanvasRenderingContext2D,
@@ -291,10 +317,8 @@ function restoreDebossFaceInterior(
   const maskData = maskCtx.getImageData(0, 0, width, height).data;
   const workData = wctx.getImageData(0, 0, width, height);
   for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const edge = maskData[offset];
     const alpha = maskData[offset + 3];
-    const shapeAlpha = Math.max(alpha, edge);
-    if (shapeAlpha < DEBOSS_FACE_RESTORE_ALPHA) continue;
+    if (alpha < DEBOSS_FACE_RESTORE_ALPHA) continue;
     workData.data[offset] = faceSnapshot.data[offset];
     workData.data[offset + 1] = faceSnapshot.data[offset + 1];
     workData.data[offset + 2] = faceSnapshot.data[offset + 2];
@@ -326,10 +350,8 @@ function exportDebossLayer(
   ctx.clearRect(0, 0, width, height);
   const out = ctx.createImageData(width, height);
   for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const edge = maskData[offset];
     const alpha = maskData[offset + 3];
-    const shapeAlpha = Math.max(alpha, edge);
-    const t = shapeAlpha / 255;
+    const t = alpha / 255;
     if (t < 0.008 || workData.data[offset + 3] < 4) {
       continue;
     }
@@ -372,10 +394,6 @@ export function applyDebossFromMask(
   const recess = recessColour(deboss);
   const recessRgb = parseCssHexColour(recess) || { r: 40, g: 40, b: 40 };
   const bandRgb = parseCssHexColour(deboss.bandColour) || recessRgb;
-  const shadowOx = metrics.shadowOffset * shade.shadowOffsetScale;
-  const shadowOy = metrics.shadowOffset * shade.shadowOffsetScale;
-  const hiOx = metrics.highlightOffset;
-  const hiOy = metrics.highlightOffset;
 
   const work = typeof document !== 'undefined'
     ? document.createElement('canvas')
@@ -394,6 +412,10 @@ export function applyDebossFromMask(
     wctx.globalCompositeOperation = 'destination-in';
     wctx.drawImage(smoothMask, 0, 0, width, height);
     wctx.globalCompositeOperation = 'source-over';
+    const bandDarken = deboss.darkenFactor ?? 0.82;
+    const bandPixels = wctx.getImageData(0, 0, width, height);
+    scaleRgbChannels(bandPixels.data, bandDarken);
+    wctx.putImageData(bandPixels, 0, 0);
   } else {
     wctx.fillStyle = recess;
     wctx.fillRect(0, 0, width, height);
@@ -404,46 +426,35 @@ export function applyDebossFromMask(
 
   const faceSnapshot = wctx.getImageData(0, 0, width, height);
 
-  const shadowPeak = shadeCssColour(deboss.bandColour, shade.shadowShade);
-  const shadowFill = shade.shadowBlendToRecess > 0
-    ? blendCssColours(recess, shadowPeak, shade.shadowBlendToRecess)
-    : shadowPeak;
-  const shadowBlur = metrics.blur * shade.shadowBlurScale;
-  const shadow = edgeStrip(
-    smoothMask,
-    width,
-    height,
-    shadowOx * 2,
-    shadowOy * 2,
-    shadowFill,
-    shadowBlur,
-  );
-  if (shadow) {
-    wctx.save();
-    wctx.globalCompositeOperation = 'multiply';
-    wctx.globalAlpha = metrics.shadowOpacity * shade.shadowOpacityScale;
-    wctx.drawImage(shadow, 0, 0, width, height);
-    wctx.restore();
-  }
+  const rimW = debossInsetRimWidthPx(Math.max(width, height));
+  const rimBlur = Math.max(0.6, metrics.blur * 0.22);
+  const darken = deboss.darkenFactor ?? 0.82;
+  const lighten = deboss.lightenFactor ?? 1.1;
+  const rimShadow = shadeCssColour(deboss.bandColour, darken - 1);
+  const rimHighlight = shadeCssColour(deboss.bandColour, lighten - 1);
 
-  const highlightFill = shadeCssColour(deboss.bandColour, shade.highlightLift);
-  const highlightBlur = Math.max(1, metrics.blur * (lum >= 0.82 ? 0.35 : 0.42));
-  const highlight = edgeStrip(
-    smoothMask,
-    width,
-    height,
-    -hiOx * 2,
-    -hiOy * 2,
-    highlightFill,
-    highlightBlur,
-  );
-  if (highlight) {
+  const paintRim = (
+    dx: number,
+    dy: number,
+    fill: string,
+    composite: GlobalCompositeOperation,
+    alpha: number,
+  ) => {
+    const strip = edgeStrip(smoothMask, width, height, dx, dy, fill, rimBlur);
+    if (!strip) return;
     wctx.save();
-    wctx.globalCompositeOperation = 'source-atop';
-    wctx.globalAlpha = metrics.highlightOpacity * shade.highlightOpacityScale;
-    wctx.drawImage(highlight, 0, 0, width, height);
+    wctx.globalCompositeOperation = composite;
+    wctx.globalAlpha = alpha;
+    wctx.drawImage(strip, 0, 0, width, height);
     wctx.restore();
-  }
+  };
+
+  const rimShadowAlpha = metrics.shadowOpacity * shade.shadowOpacityScale;
+  const rimHighlightAlpha = metrics.highlightOpacity * shade.highlightOpacityScale;
+  paintRim(rimW, 0, rimShadow, 'multiply', rimShadowAlpha);
+  paintRim(0, rimW, rimShadow, 'multiply', rimShadowAlpha);
+  paintRim(-rimW, 0, rimHighlight, 'source-atop', rimHighlightAlpha);
+  paintRim(0, -rimW, rimHighlight, 'source-atop', rimHighlightAlpha);
 
   restoreDebossFaceInterior(wctx, faceSnapshot, smoothMask, width, height);
 

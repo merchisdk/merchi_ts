@@ -15,6 +15,7 @@ import {
 import {
   bodyFillModeForSurface,
   bodyFillRenderPlan,
+  multiColourBodyFillStateForPrint,
   type PreviewSurfaceBinding,
 } from '../../utils/previewBandFill';
 import {
@@ -25,6 +26,7 @@ import {
   printImageSources,
   textureSize,
 } from '../../utils/printTexture';
+import { drawPrintReliefBumpMap } from '../../utils/printReliefBump';
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
 import type { DraftCanvasState } from '../../utils/types';
 
@@ -206,8 +208,8 @@ async function mountPreview(
     const texture = new THREE.CanvasTexture(canvas);
     texture.flipY = false;
     texture.colorSpace = THREE.SRGBColorSpace;
-    // Generated Body UVs are unwrapped across the seam, so u can leave [0, 1].
-    if (name.startsWith('__body__')) texture.wrapS = THREE.RepeatWrapping;
+    // Cylindrical band UVs need repeat wrapping across the seam.
+    texture.wrapS = THREE.RepeatWrapping;
     if (current) current.texture.dispose();
     const entry = { canvas, texture };
     textures.set(name, entry);
@@ -288,6 +290,16 @@ async function mountPreview(
       const entry = ensureTexture(surface.materialName, size.width, size.height);
       const ctx = entry.canvas.getContext('2d');
       if (!ctx) return;
+      const insidePrint = mirrorBodyFillOnSurface(surface.materialName);
+      const bodyFillState = multiColourBodyFillStateForPrint(
+        surface.materialName,
+        props.surfaces,
+        props.templates,
+        catalog,
+        props.states,
+        props.activeTemplateId,
+        canvasState,
+      );
       drawPrintTexture(
         ctx,
         canvasState,
@@ -297,13 +309,37 @@ async function mountPreview(
         size.height,
         bodyColourFromDesign(canvasState, props.variations),
         {
-          mirrorBodyFill: mirrorBodyFillOnSurface(surface.materialName),
+          mirrorBodyFill: insidePrint,
+          transposeBodyFill: insidePrint,
+          bodyFillState,
           template,
         },
       );
       entry.texture.needsUpdate = true;
+      const bumpKey = `${surface.materialName}__bump`;
+      const bumpEntry = ensureTexture(bumpKey, size.width, size.height);
+      const bumpCtx = bumpEntry.canvas.getContext('2d');
+      if (bumpCtx) {
+        drawPrintReliefBumpMap(
+          bumpCtx,
+          canvasState,
+          area,
+          images,
+          size.width,
+          size.height,
+          { template },
+        );
+        bumpEntry.texture.colorSpace = THREE.NoColorSpace;
+        bumpEntry.texture.needsUpdate = true;
+      }
       mats.forEach((mat) => {
         mat.map = entry.texture;
+        if (bumpCtx) {
+          mat.bumpMap = bumpEntry.texture;
+          mat.bumpScale = 0.028;
+        } else {
+          mat.bumpMap = null;
+        }
         if (mat.color) mat.color.set('#ffffff');
         mat.needsUpdate = true;
       });

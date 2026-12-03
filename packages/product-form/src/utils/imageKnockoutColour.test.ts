@@ -25,6 +25,25 @@ const STROKES = [
 ];
 const DISC = { x: 134, y: 50 };
 
+test('keepImageColours preserves white on alpha PNG in legacy mask', () => {
+  const source = {
+    width: 3,
+    height: 1,
+    data: new Uint8ClampedArray([
+      255, 255, 255, 255,
+      40, 80, 200, 255,
+      255, 255, 255, 0,
+    ]),
+  };
+  const legacy = buildKnockoutMaskAlphasLegacy(source, DEFAULT_KNOCKOUT_WHITE_THRESHOLD);
+  const kept = buildKnockoutMaskAlphasLegacy(source, DEFAULT_KNOCKOUT_WHITE_THRESHOLD, {
+    keepImageColours: true,
+  });
+  expect(legacy[0]).toBe(0);
+  expect(kept[0]).toBe(255);
+  expect(kept[1]).toBe(255);
+});
+
 test('flat colourMode matches legacy knockout mask', () => {
   const source = {
     width: 4,

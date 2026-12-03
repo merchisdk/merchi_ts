@@ -23,7 +23,7 @@ export function parseBodyFillMode(
   return 'auto';
 }
 
-function printFaceSource(
+export function printFaceSource(
   inside: boolean,
   surfaces: PreviewSurfaceBinding[],
   templates: any[],
@@ -103,4 +103,31 @@ export function bodyFillModeForSurface(surface?: PreviewSurfaceBinding): BodyFil
   const raw = surface?.bodyFill
     ?? (surface as { body_fill?: string } | undefined)?.body_fill;
   return parseBodyFillMode(raw ?? null);
+}
+
+/**
+ * Inside print layers reuse the outside swirl or segmented fill when the inside
+ * template has no multi-colour band of its own.
+ */
+export function multiColourBodyFillStateForPrint(
+  materialName: string,
+  surfaces: PreviewSurfaceBinding[],
+  templates: any[],
+  catalog: any[],
+  states: Record<string, DraftCanvasState | undefined>,
+  activeTemplateId: number | null | undefined,
+  canvasState: DraftCanvasState,
+): DraftCanvasState {
+  if (!mirrorBodyFillOnSurface(materialName)) return canvasState;
+  if (hasMultiColourBodyFill(canvasState)) return canvasState;
+  const outside = printFaceSource(
+    false,
+    surfaces,
+    templates,
+    catalog,
+    states,
+    activeTemplateId,
+  );
+  if (outside && hasMultiColourBodyFill(outside.state)) return outside.state;
+  return canvasState;
 }

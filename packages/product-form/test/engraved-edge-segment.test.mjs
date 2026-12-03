@@ -203,3 +203,51 @@ test('deboss shadow stays on rim; interior keeps picked ink red on green band', 
   assert.ok(px[0] >= inkRgb.r - 35, 'interior red should stay near picked ink');
   assert.ok(px[1] < 90, 'interior should not muddy with band green');
 });
+
+test('deboss rim pixel count recovers after alpha-only face restore', () => {
+  const { engraved } = loadModules();
+  const {
+    applyDebossFromMask,
+    countDebossRimPixels,
+    engravedMetricsForSize,
+    prepareDebossMask,
+  } = engraved;
+
+  const w = 200;
+  const h = 80;
+  const mask = createCanvas(w, h);
+  const mctx = mask.getContext('2d');
+  mctx.fillStyle = '#ffffff';
+  mctx.font = 'bold 56px Arial';
+  mctx.textBaseline = 'middle';
+  mctx.fillText('INK', 24, h / 2);
+
+  const smooth = prepareDebossMask(mask, w, h);
+  assert.ok(smooth);
+  const rimBefore = countDebossRimPixels(smooth.getContext('2d').getImageData(0, 0, w, h));
+
+  const out = createCanvas(w, h);
+  const ctx = out.getContext('2d');
+  applyDebossFromMask(
+    ctx,
+    mask,
+    w,
+    h,
+    { bandColour: '#cc0000' },
+    engravedMetricsForSize(h),
+  );
+
+  assert.ok(rimBefore > 120, `expected ample rim mask pixels, got ${rimBefore}`);
+  let shadedRim = 0;
+  const pixels = ctx.getImageData(0, 0, w, h).data;
+  const maskData = smooth.getContext('2d').getImageData(0, 0, w, h).data;
+  const center = ctx.getImageData(100, h / 2, 1, 1).data;
+  const centerLum = center[0] * 0.299 + center[1] * 0.587 + center[2] * 0.114;
+  for (let offset = 0, p = 0; p < w * h; p += 1, offset += 4) {
+    const alpha = maskData[offset + 3];
+    if (alpha < 16 || alpha >= 232) continue;
+    const lum = pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114;
+    if (centerLum - lum > 6 || lum - centerLum > 6) shadedRim += 1;
+  }
+  assert.ok(shadedRim > 80, `expected shaded rim output, got ${shadedRim}`);
+});

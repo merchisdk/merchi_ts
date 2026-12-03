@@ -20,6 +20,7 @@ export interface ColourKnockoutMaskOptions {
   paletteTolerance?: number;
   minAreaShare?: number;
   groundEnclosure?: number;
+  keepImageColours?: boolean;
 }
 
 interface ColourCluster {
@@ -72,11 +73,13 @@ export function imageUsesAlphaChannel(source: KnockoutMaskSource): boolean {
 export function buildKnockoutMaskAlphasLegacy(
   source: KnockoutMaskSource,
   whiteThreshold = DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+  options?: Pick<ColourKnockoutMaskOptions, 'keepImageColours'>,
 ): Uint8ClampedArray {
   const { data, width, height } = source;
   const mask = new Uint8ClampedArray(width * height);
   const usesAlpha = imageUsesAlphaChannel(source);
   const threshold = Math.min(255, Math.max(0, Math.round(whiteThreshold)));
+  const keepImageColours = Boolean(options?.keepImageColours);
   for (let offset = 0, pixel = 0; offset < data.length; offset += 4, pixel += 1) {
     const red = data[offset];
     const green = data[offset + 1];
@@ -87,10 +90,12 @@ export function buildKnockoutMaskAlphasLegacy(
         mask[pixel] = 0;
         continue;
       }
-      const minChannel = Math.min(red, green, blue);
-      if (minChannel >= threshold) {
-        mask[pixel] = 0;
-        continue;
+      if (!keepImageColours) {
+        const minChannel = Math.min(red, green, blue);
+        if (minChannel >= threshold) {
+          mask[pixel] = 0;
+          continue;
+        }
       }
       mask[pixel] = Math.min(255, Math.round((alpha / 255) * 255));
       continue;
@@ -432,7 +437,7 @@ function analyseColourKnockout(
   const threshold = Math.min(255, Math.max(0, Math.round(whiteThreshold)));
   const { width: w, height: h, data } = source;
   const usesAlpha = imageUsesAlphaChannel(source);
-  const legacyCover = buildKnockoutMaskAlphasLegacy(source, whiteThreshold);
+  const legacyCover = buildKnockoutMaskAlphasLegacy(source, whiteThreshold, options);
   const presence = buildPresence(data, w, h, usesAlpha, threshold);
   const { clusters } = extractPalette(data, w, h, presence, options || {});
   if (clusters.length < 2 || clusters.length >= 5) return null;
@@ -479,7 +484,7 @@ export function buildColourAwareKnockoutMaskAlphas(
   const analysis = analyseColourKnockout(source, options);
   if (!analysis) return null;
   const { w, h, ground, mem, label, covF, cover, mode } = analysis;
-  const legacy = buildKnockoutMaskAlphasLegacy(source, options?.whiteThreshold);
+  const legacy = buildKnockoutMaskAlphasLegacy(source, options?.whiteThreshold, options);
   const composite = new Uint8ClampedArray(w * h);
 
   if (mode === 'ground-islands-outline' && ground >= 0) {
@@ -534,5 +539,5 @@ export function buildKnockoutMaskAlphas(
     });
     if (colourMask) return colourMask;
   }
-  return buildKnockoutMaskAlphasLegacy(source, whiteThreshold);
+  return buildKnockoutMaskAlphasLegacy(source, whiteThreshold, options);
 }
