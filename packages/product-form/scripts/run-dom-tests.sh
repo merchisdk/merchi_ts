@@ -11,6 +11,7 @@ tests=(
   test/knockout-colour.test.mjs
   test/knockout-logo-deboss.test.mjs
   test/knockout-shade-match.test.mjs
+  test/relief-bevel.test.mjs
   test/tooltip-body.test.mjs
   test/tooltip-id.test.mjs
 )

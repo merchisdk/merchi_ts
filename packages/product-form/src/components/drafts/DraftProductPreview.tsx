@@ -26,7 +26,12 @@ import {
   printImageSources,
   textureSize,
 } from '../../utils/printTexture';
-import { drawPrintReliefBumpMap } from '../../utils/printReliefBump';
+import {
+  drawPrintReliefBumpMap,
+  FLAT_BUMP_SCALE,
+  FLAT_PRINT_TEXTURE_MAX_EDGE,
+  resolvePrintReliefSettings,
+} from '../../utils/printReliefBump';
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
 import type { DraftCanvasState } from '../../utils/types';
 
@@ -286,7 +291,11 @@ async function mountPreview(
       const mats = materials.get(surface.materialName) || [];
       if (!template || !canvasState || !mats.length) return;
       const area = printAreaFrame(template, surface.regionIndex || 0);
-      const size = textureSize(area);
+      const reliefSettings = resolvePrintReliefSettings(template, canvasState);
+      const maxEdge = reliefSettings.hasRelief
+        ? reliefSettings.textureMaxEdge
+        : FLAT_PRINT_TEXTURE_MAX_EDGE;
+      const size = textureSize(area, maxEdge);
       const entry = ensureTexture(surface.materialName, size.width, size.height);
       const ctx = entry.canvas.getContext('2d');
       if (!ctx) return;
@@ -327,7 +336,11 @@ async function mountPreview(
           images,
           size.width,
           size.height,
-          { template },
+          {
+            template,
+            bumpBlur: reliefSettings.hasRelief ? reliefSettings.bumpBlur : 0,
+            reliefDepth: reliefSettings.reliefDepth,
+          },
         );
         bumpEntry.texture.colorSpace = THREE.NoColorSpace;
         bumpEntry.texture.needsUpdate = true;
@@ -336,7 +349,9 @@ async function mountPreview(
         mat.map = entry.texture;
         if (bumpCtx) {
           mat.bumpMap = bumpEntry.texture;
-          mat.bumpScale = 0.028;
+          mat.bumpScale = reliefSettings.hasRelief
+            ? reliefSettings.bumpScale
+            : FLAT_BUMP_SCALE;
         } else {
           mat.bumpMap = null;
         }

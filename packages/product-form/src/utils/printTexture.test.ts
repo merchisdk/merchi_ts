@@ -4,6 +4,7 @@ import {
   drawPrintTexture,
   printAreaFrame,
   printObjects,
+  textureSize,
 } from './printTexture';
 import type { DraftCanvasState } from './types';
 
@@ -34,6 +35,20 @@ function state(partial: Partial<DraftCanvasState> = {}): DraftCanvasState {
     ...partial,
   };
 }
+
+test('textureSize raises the long edge without exceeding the pixel budget', () => {
+  expect(textureSize({ x: 0, y: 0, width: 3694, height: 235 }, 2048)).toEqual({
+    width: 2048,
+    height: 130,
+  });
+  expect(textureSize({ x: 0, y: 0, width: 3694, height: 235 })).toEqual({
+    width: 1024,
+    height: 65,
+  });
+  const capped = textureSize({ x: 0, y: 0, width: 8000, height: 8000 }, 4096);
+  expect(capped.width * capped.height).toBeLessThanOrEqual(4096 * 1024);
+  expect(capped.width).toBeLessThanOrEqual(2048);
+});
 
 test('print objects leave body colour rects off the texture', () => {
   const objects = printObjects(state({

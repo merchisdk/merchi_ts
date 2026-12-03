@@ -125,6 +125,53 @@ test('mergeKnockoutOptions reads darkenFactor and lightenFactor', () => {
   });
 });
 
+test('mergeKnockoutOptions reads relief depth settings and lets a binding override defaults', () => {
+  const template = {
+    customisationMap: {
+      knockoutDefaults: {
+        bumpScale: 2,
+        bumpBlur: 1,
+        reliefDepth: 40,
+        rimWidth: 6,
+        rimShadow: 0.2,
+        rimHighlight: 0.3,
+        bevelStrength: 0.5,
+        textureMaxEdge: 1024,
+      },
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'text_fill',
+        targetFieldId: 3,
+        knockout: {
+          engravedDepth: true,
+          bumpScale: 8,
+          textureMaxEdge: 4096,
+          rimWidth: 14,
+        },
+      }],
+    },
+  };
+  expect(mergeKnockoutOptions(template, 2, 3)).toMatchObject({
+    engravedDepth: true,
+    bumpScale: 8,
+    bumpBlur: 1,
+    reliefDepth: 40,
+    rimWidth: 14,
+    rimShadow: 0.2,
+    rimHighlight: 0.3,
+    bevelStrength: 0.5,
+    textureMaxEdge: 4096,
+  });
+  expect(knockoutOptionsFromObject({
+    merchiFieldId: 3,
+    colourFieldId: 2,
+  }, template)).toMatchObject({
+    bumpScale: 8,
+    rimWidth: 14,
+    textureMaxEdge: 4096,
+  });
+});
+
 test('mergeKnockoutOptions reads insideBlend and keepImageColours', () => {
   const template = {
     customisationMap: {
