@@ -426,6 +426,7 @@ interface ColourKnockoutAnalysis {
   presence: Uint8ClampedArray;
   covF: Float32Array;
   ground: number;
+  usesAlpha: boolean;
   mode: 'legacy' | 'ground-islands-outline' | 'outline';
 }
 
@@ -440,7 +441,16 @@ function analyseColourKnockout(
   const legacyCover = buildKnockoutMaskAlphasLegacy(source, whiteThreshold, options);
   const presence = buildPresence(data, w, h, usesAlpha, threshold);
   const { clusters } = extractPalette(data, w, h, presence, options || {});
-  if (clusters.length < 2 || clusters.length >= 5) return null;
+  // One opaque ink colour has no second cluster, but it still needs normalized
+  // coverage. Alpha art keeps the legacy fallback so keepImageColours can
+  // retain white pixels.
+  if (
+    clusters.length === 0
+    || clusters.length >= 5
+    || (clusters.length === 1 && usesAlpha)
+  ) {
+    return null;
+  }
 
   const { mem, label } = memberships(data, w, h, presence, clusters);
   const cover = new Uint8ClampedArray(w * h);
@@ -473,7 +483,7 @@ function analyseColourKnockout(
     : 'outline';
 
   return {
-    w, h, clusters, label, mem, cover, presence, covF, ground, mode,
+    w, h, clusters, label, mem, cover, presence, covF, ground, mode, usesAlpha,
   };
 }
 
@@ -504,7 +514,13 @@ export function buildColourAwareKnockoutMaskAlphas(
     return composite;
   }
 
-  composite.set(legacy);
+  // Legacy coverage is `255 - luminance`. A solid #cc0000 interior is then
+  // ~194, below the deboss face-restore threshold, so the rim multiply leaks
+  // across the face and the export stays translucent. One ink cluster is
+  // already normalized so that colour is opaque (255) and only lighter edge
+  // blends stay partial.
+  const singleOpaqueInk = analysis.clusters.length === 1 && !analysis.usesAlpha;
+  composite.set(singleOpaqueInk ? analysis.cover : legacy);
   const gr = buildIslandGrooveAlphas({ ...analysis, ground: -1 });
   for (let p = 0; p < w * h; p += 1) {
     if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * 200));

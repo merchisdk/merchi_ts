@@ -61,6 +61,8 @@ export interface PrintDrawContext {
   shadowBlur: number;
   shadowOffsetX: number;
   shadowOffsetY: number;
+  getImageData(sx: number, sy: number, sw: number, sh: number): ImageData;
+  putImageData(imageData: ImageData, dx: number, dy: number): void;
 }
 
 /** Artwork that belongs on a print material. Rects supply the background colour, not extra shapes. */
