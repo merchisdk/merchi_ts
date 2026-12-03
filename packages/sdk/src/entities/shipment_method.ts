@@ -26,6 +26,9 @@ export class ShipmentMethod extends Entity {
   @ShipmentMethod.property()
   public pickUp?: boolean;
 
+  @ShipmentMethod.property()
+  public autoCalculateCost?: boolean;
+
   @ShipmentMethod.property({type: Company})
   public company?: Company | null;
 
