@@ -1,6 +1,6 @@
 {
   "name": "@merchi/cart",
-  "version": "1.4.129",
+  "version": "1.4.130",
   "description": "Merchi's cart",
   "source": "src/index.ts",
   "main": "lib/index.js",
