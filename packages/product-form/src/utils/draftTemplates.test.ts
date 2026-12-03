@@ -40,6 +40,8 @@ import {
   flipHorizontalAboutCenter,
   objectPointToArtboard,
   shouldLockImageAspect,
+  swirlRgb,
+  swirlUnit,
 } from './draftTemplates';
 
 test('productAllowsClientDesign requires both flags and a template', () => {
@@ -1151,4 +1153,72 @@ test('uploads stay ratio locked unless the template explicitly unlocks them', ()
     variationFiles: [{ viewUrl: 'https://cdn.example/logo.png' }],
   }]);
   expect(kept.objects.find((obj) => obj.type === 'image')?.lockAspectRatio).toBe(false);
+});
+
+function legacySwirlUnit(nx: number, ny: number): number {
+  const wave = Math.sin(nx * 6 + Math.sin(ny * 4) * 2) * 0.5
+    + Math.sin(ny * 5 + nx * 3) * 0.5;
+  return Math.min(1, Math.max(0, (wave + 1) / 2));
+}
+
+test('swirl repeats across the band so the wrap has no seam', () => {
+  const width = 240;
+  const height = 64;
+  const colours: Array<[number, number, number]> = [
+    [226, 61, 61],
+    [245, 230, 58],
+    [34, 106, 200],
+  ];
+  const colour = (x: number, y: number) => swirlRgb(x / width, y / height, colours);
+  const distance = (a: number[], b: number[]) => (
+    Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2])
+  ) / 3;
+  let edge = 0;
+  let neighbor = 0;
+  let legacyEdge = 0;
+  for (let y = 0; y < height; y += 1) {
+    const ny = y / height;
+    expect(swirlUnit(0, ny)).toBeCloseTo(swirlUnit(1, ny), 6);
+    edge += distance(colour(0, y), colour(width - 1, y));
+    neighbor += distance(colour(0, y), colour(1, y));
+    const legacy = (nx: number) => {
+      const unit = legacySwirlUnit(nx, ny);
+      const position = unit * (colours.length - 1);
+      const index = Math.min(colours.length - 2, Math.floor(position));
+      const fraction = position - index;
+      const start = colours[index];
+      const end = colours[index + 1];
+      return start.map((channel, channelIndex) => (
+        channel + (end[channelIndex] - channel) * fraction
+      ));
+    };
+    legacyEdge += distance(legacy(0), legacy((width - 1) / width));
+  }
+  const edgeMean = edge / height;
+  const neighborMean = neighbor / height;
+  expect(legacyEdge / height).toBeGreaterThan(20);
+  expect(edgeMean).toBeLessThan(neighborMean * 1.5 + 0.5);
+  expect(neighborMean).toBeLessThan(3);
+});
+
+test('periodic swirl keeps the broad blend of the original field', () => {
+  let middle = 0;
+  let middleCount = 0;
+  let low = 1;
+  let high = 0;
+  for (let y = 0; y < 24; y += 1) {
+    const ny = y / 24;
+    for (let x = 0; x < 48; x += 1) {
+      const nx = x / 48;
+      const value = swirlUnit(nx, ny);
+      low = Math.min(low, value);
+      high = Math.max(high, value);
+      if (nx > 0.2 && nx < 0.8) {
+        middle += Math.abs(value - legacySwirlUnit(nx, ny));
+        middleCount += 1;
+      }
+    }
+  }
+  expect(middle / middleCount).toBeLessThan(0.06);
+  expect(high - low).toBeGreaterThan(0.8);
 });

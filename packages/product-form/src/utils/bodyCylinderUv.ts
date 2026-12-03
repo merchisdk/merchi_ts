@@ -249,3 +249,173 @@ export function orderUvReferences<T extends UvReferenceCandidate>(
     .map((candidate) => ({ candidate, flipU: true }));
   return facing === 'outer' ? [...outside, ...inside] : [...inside, ...outside];
 }
+
+/**
+ * Slope of v against height measured from the top. Positive means v = 0 is the
+ * top of the wall. Zero means v does not follow height.
+ */
+export function vSlopeOf(positions: PositionAttribute, uv: UvAttribute): number {
+  const count = Math.min(positions.count, uv.count);
+  if (count < 2) return 0;
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  for (let index = 0; index < count; index += 1) {
+    const y = positions.getY(index);
+    if (y < yMin) yMin = y;
+    if (y > yMax) yMax = y;
+  }
+  const span = yMax - yMin;
+  if (span < 1e-8) return 0;
+  let sumT = 0;
+  let sumV = 0;
+  let sumTT = 0;
+  let sumTV = 0;
+  for (let index = 0; index < count; index += 1) {
+    const t = (yMax - positions.getY(index)) / span;
+    const v = uv.getY(index);
+    sumT += t;
+    sumV += v;
+    sumTT += t * t;
+    sumTV += t * v;
+  }
+  const denom = count * sumTT - sumT * sumT;
+  if (Math.abs(denom) < 1e-12) return 0;
+  return (count * sumTV - sumT * sumV) / denom;
+}
+
+/** Angular u plus the vertical direction of one cylinder-like surface. */
+export interface WallLayout {
+  sign: 1 | -1;
+  offset: number;
+  /** +1 when v = 0 is the top of the wall. */
+  vSign: 1 | -1;
+  yMin: number;
+  yMax: number;
+  strength: number;
+}
+
+/**
+ * Reads how a mesh's existing UVs run around the band and up the wall.
+ * Returns null when u does not follow the angle or v does not follow height.
+ */
+export function wallLayoutOf(
+  positions: PositionAttribute,
+  uv: UvAttribute,
+  options: FitAngularOptions = {},
+): WallLayout | null {
+  const fit = fitAngularU(positions, uv, options);
+  if (!fit) return null;
+  const slope = vSlopeOf(positions, uv);
+  if (Math.abs(slope) < 0.2) return null;
+  let yMin = Infinity;
+  let yMax = -Infinity;
+  const count = Math.min(positions.count, uv.count);
+  for (let index = 0; index < count; index += 1) {
+    const y = positions.getY(index);
+    if (y < yMin) yMin = y;
+    if (y > yMax) yMax = y;
+  }
+  if (yMax - yMin < 1e-8) return null;
+  return {
+    sign: fit.sign,
+    offset: fit.offset,
+    vSign: slope > 0 ? 1 : -1,
+    yMin,
+    yMax,
+    strength: fit.strength,
+  };
+}
+
+/**
+ * How to draw a band fill, authored in the reference surface's texture, onto
+ * another surface. `flipX` mirrors along the band when u runs the other way.
+ * Otherwise `shiftU` is the fractional offset difference. `rowStart` is the
+ * pattern row at this surface's v = 0 and `rowEnd` is the row at v = 1.
+ */
+export interface BodyFillLayout {
+  flipX: boolean;
+  shiftU: number;
+  rowStart: number;
+  rowEnd: number;
+}
+
+function fracUnit(value: number): number {
+  const wrapped = value - Math.floor(value);
+  if (wrapped < 1e-8 || wrapped > 1 - 1e-8) return 0;
+  return wrapped;
+}
+
+/**
+ * Aligns `surface` with `reference` around the band. `heightWall` is the full
+ * wall the pattern covers, so a shorter surface (an inside print strip) only
+ * receives its own window of rows. When omitted, the reference wall is used.
+ */
+export function bodyFillLayoutFor(
+  reference: WallLayout,
+  surface: WallLayout,
+  heightWall: Pick<WallLayout, 'vSign' | 'yMin' | 'yMax'> = reference,
+): BodyFillLayout {
+  const span = Math.max(heightWall.yMax - heightWall.yMin, 1e-9);
+  const rowForY = (y: number) => {
+    const fromTop = (heightWall.yMax - y) / span;
+    return heightWall.vSign === 1 ? fromTop : 1 - fromTop;
+  };
+  const yAtV0 = surface.vSign === 1 ? surface.yMax : surface.yMin;
+  const yAtV1 = surface.vSign === 1 ? surface.yMin : surface.yMax;
+  const flipX = reference.sign !== surface.sign;
+  return {
+    flipX,
+    shiftU: fracUnit(flipX
+      ? reference.offset + surface.offset
+      : reference.offset - surface.offset),
+    rowStart: rowForY(yAtV0),
+    rowEnd: rowForY(yAtV1),
+  };
+}
+
+export interface BodyFillSurface {
+  id: string;
+  /** Print face authored for the inside of the band. */
+  inside?: boolean;
+  /** Full wall the band colour is painted on. Its height is the row window. */
+  body?: boolean;
+  positions: PositionAttribute;
+  uv: UvAttribute;
+}
+
+/**
+ * Layout for every inside print and body wall, measured from the meshes.
+ * The outside print is the reference the fill is drawn for. A body wall that
+ * is at least half as tall as that reference supplies the row window, so a
+ * degenerate stand-in does not squash the pattern.
+ */
+export function measureBodyFillLayouts(
+  surfaces: BodyFillSurface[],
+): Map<string, BodyFillLayout> {
+  const measured = surfaces.flatMap((surface) => {
+    const layout = wallLayoutOf(surface.positions, surface.uv);
+    return layout ? [{ surface, layout }] : [];
+  });
+  const references = measured.filter((item) => !item.surface.body && !item.surface.inside);
+  const reference = references.reduce<{ surface: BodyFillSurface; layout: WallLayout } | null>(
+    (best, item) => (!best || item.layout.strength > best.layout.strength ? item : best),
+    null,
+  ) || measured.find((item) => !item.surface.body) || null;
+  if (!reference) return new Map();
+  const refSpan = reference.layout.yMax - reference.layout.yMin;
+  const bodies = measured
+    .filter((item) => item.surface.body)
+    .filter((item) => item.layout.yMax - item.layout.yMin >= refSpan * 0.5)
+    .sort((a, b) => (b.layout.yMax - b.layout.yMin) - (a.layout.yMax - a.layout.yMin));
+  const height = bodies[0] || reference;
+  const result = new Map<string, BodyFillLayout>();
+  measured.forEach((item) => {
+    if (item.surface.id === reference.surface.id) return;
+    if (!item.surface.inside && !item.surface.body) return;
+    result.set(
+      item.surface.id,
+      bodyFillLayoutFor(reference.layout, item.layout, height.layout),
+    );
+  });
+  return result;
+}

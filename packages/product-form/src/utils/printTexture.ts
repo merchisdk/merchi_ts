@@ -18,6 +18,7 @@ import {
   knockoutOptionsFromObject,
   renderKnockoutCanvas,
 } from './imageKnockout';
+import type { BodyFillLayout } from './bodyCylinderUv';
 import { DEFAULT_ARTBOARD, type DraftCanvasObject, type DraftCanvasState } from './types';
 
 export interface PrintFrame {
@@ -35,8 +36,16 @@ export interface PrintTextureHooks {
 
 export interface PrintTextureDrawOptions {
   mirrorBodyFill?: boolean;
-  /** Transpose band fill so artboard length follows cylindrical u on inside print UVs. */
+  /**
+   * Legacy inside-print fallback used only when no measured `bodyFillLayout` is
+   * available. Together with `mirrorBodyFill` this turns the fill 180 degrees.
+   */
   transposeBodyFill?: boolean;
+  /**
+   * Measured placement of the band fill. When set, it replaces the mirror and
+   * transpose flags for the fill. Lettering is still drawn upright.
+   */
+  bodyFillLayout?: BodyFillLayout | null;
   /** When set, paints this state's band fill instead of the print template state. */
   bodyFillState?: DraftCanvasState | null;
   template?: any;
@@ -66,6 +75,9 @@ export interface PrintDrawContext {
   shadowBlur: number;
   shadowOffsetX: number;
   shadowOffsetY: number;
+  beginPath(): void;
+  rect(x: number, y: number, width: number, height: number): void;
+  clip(): void;
   getImageData(sx: number, sy: number, sw: number, sh: number): ImageData;
   putImageData(imageData: ImageData, dx: number, dy: number): void;
 }
@@ -126,14 +138,83 @@ export function textureSize(
   return { width, height };
 }
 
+interface BandFillSlice {
+  /** Destination interval along the band, in texture turns. */
+  u0: number;
+  u1: number;
+  /** Pattern interval, in the same turns. Decreasing when the slice is mirrored. */
+  su0: number;
+  su1: number;
+}
+
+/** Splits one period of u into the slices that cover it, including the wrap. */
+export function bandFillSlices(flipX: boolean, shiftU: number): BandFillSlice[] {
+  let shift = shiftU - Math.floor(shiftU);
+  if (shift > 1 - 1e-8) shift = 0;
+  if (!flipX) {
+    if (shift === 0) return [{ u0: 0, u1: 1, su0: 0, su1: 1 }];
+    return [
+      { u0: 0, u1: 1 - shift, su0: shift, su1: 1 },
+      { u0: 1 - shift, u1: 1, su0: 0, su1: shift },
+    ];
+  }
+  if (shift === 0) return [{ u0: 0, u1: 1, su0: 1, su1: 0 }];
+  return [
+    { u0: 0, u1: shift, su0: shift, su1: 0 },
+    { u0: shift, u1: 1, su0: 1, su1: shift },
+  ];
+}
+
+function drawMeasuredBandFill(
+  ctx: PrintDrawContext,
+  pattern: CanvasImageSource,
+  area: PrintFrame,
+  destWidth: number,
+  destHeight: number,
+  layout: BodyFillLayout,
+): void {
+  const pat = pattern as HTMLCanvasElement;
+  const areaWidth = Math.max(area.width, 1);
+  const areaHeight = Math.max(area.height, 1);
+  const rowSpan = layout.rowEnd - layout.rowStart;
+  if (!Number.isFinite(rowSpan) || rowSpan === 0) return;
+  const scaleY = destHeight / (areaHeight * rowSpan);
+  const originY = -scaleY * (area.y + layout.rowStart * areaHeight);
+  bandFillSlices(layout.flipX, layout.shiftU).forEach((slice) => {
+    const suSpan = slice.su1 - slice.su0;
+    const uSpan = slice.u1 - slice.u0;
+    if (suSpan === 0 || uSpan === 0) return;
+    const scaleX = (uSpan / suSpan) * (destWidth / areaWidth);
+    // A zero product can be -0, which would not match the unmirrored legacy translate.
+    const originX = slice.u0 * destWidth - scaleX * (area.x + slice.su0 * areaWidth) || 0;
+    const placedY = originY || 0;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(slice.u0 * destWidth, 0, uSpan * destWidth, destHeight);
+    ctx.clip();
+    ctx.translate(originX, placedY);
+    ctx.scale(scaleX, scaleY);
+    ctx.drawImage(pattern, 0, 0, pat.width, pat.height);
+    ctx.restore();
+  });
+}
+
 function drawBandFillPattern(
   ctx: PrintDrawContext,
   pattern: CanvasImageSource,
   area: PrintFrame,
   destWidth: number,
   destHeight: number,
-  options?: { mirrorBodyFill?: boolean; transposeBodyFill?: boolean },
+  options?: {
+    mirrorBodyFill?: boolean;
+    transposeBodyFill?: boolean;
+    bodyFillLayout?: BodyFillLayout | null;
+  },
 ): void {
+  if (options?.bodyFillLayout) {
+    drawMeasuredBandFill(ctx, pattern, area, destWidth, destHeight, options.bodyFillLayout);
+    return;
+  }
   ctx.save();
   const scaleX = destWidth / Math.max(area.width, 1);
   const scaleY = destHeight / Math.max(area.height, 1);
@@ -165,7 +246,11 @@ export function drawBodyFillTexture(
   destWidth: number,
   destHeight: number,
   background?: string,
-  options?: { mirrorBodyFill?: boolean; transposeBodyFill?: boolean },
+  options?: {
+    mirrorBodyFill?: boolean;
+    transposeBodyFill?: boolean;
+    bodyFillLayout?: BodyFillLayout | null;
+  },
 ): void {
   ctx.clearRect(0, 0, destWidth, destHeight);
   ctx.fillStyle = background || bodyColourFromDesign(state);
@@ -215,6 +300,7 @@ export function drawPrintTexture(
     drawBandFillPattern(ctx, pattern, area, destWidth, destHeight, {
       mirrorBodyFill: options?.mirrorBodyFill,
       transposeBodyFill: options?.transposeBodyFill,
+      bodyFillLayout: options?.bodyFillLayout,
     });
   }
   ctx.save();

@@ -1,4 +1,5 @@
 import {
+  bandFillSlices,
   bodyColourFromDesign,
   drawBodyFillTexture,
   drawPrintTexture,
@@ -339,4 +340,75 @@ test('inside body colour is flipped and the lettering is not', () => {
   const letter = calls.findIndex((call) => call[0] === 'fillText');
   expect(calls.slice(body + 1, letter)).toContainEqual(['scale', 0.5, 0.5]);
   expect(calls.slice(body + 1, letter)).not.toContainEqual(['scale', -0.5, 0.5]);
+});
+
+function recordingContext() {
+  const calls: unknown[][] = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '#000000',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: () => calls.push(['save']),
+    restore: () => calls.push(['restore']),
+    scale: (x: number, y: number) => calls.push(['scale', x, y]),
+    translate: (x: number, y: number) => calls.push(['translate', x, y]),
+    rotate: () => calls.push(['rotate']),
+    beginPath: () => calls.push(['beginPath']),
+    rect: (x: number, y: number, width: number, height: number) => calls.push(['rect', x, y, width, height]),
+    clip: () => calls.push(['clip']),
+    clearRect: () => calls.push(['clear']),
+    fillRect: () => calls.push(['fillRect']),
+    fillText: (text: string) => calls.push(['fillText', text]),
+    drawImage: () => calls.push(['drawImage']),
+  };
+  return { calls, ctx };
+}
+
+test('a full-height mirrored layout matches the legacy body mirror', () => {
+  const { calls, ctx } = recordingContext();
+  const area = { x: 0, y: 0, width: 800, height: 200 };
+  drawBodyFillTexture(ctx, state({
+    width: 800,
+    height: 200,
+    objects: [
+      { id: 'a', type: 'rect', artworkRole: 'body_colour_fill', x: 0, y: 0, width: 400, height: 200, rotation: 0, scaleX: 1, scaleY: 1, fill: '#ff0000' },
+      { id: 'b', type: 'rect', artworkRole: 'body_colour_fill', x: 400, y: 0, width: 400, height: 200, rotation: 0, scaleX: 1, scaleY: 1, fill: '#0000ff' },
+    ],
+  }), area, 400, 100, '#ffffff', {
+    mirrorBodyFill: true,
+    transposeBodyFill: true,
+    bodyFillLayout: { flipX: true, shiftU: 0, rowStart: 0, rowEnd: 1 },
+  });
+  expect(calls).toContainEqual(['translate', 400, 0]);
+  expect(calls).toContainEqual(['scale', -0.5, 0.5]);
+  expect(calls).not.toContainEqual(['translate', 400, 100]);
+  expect(calls.filter((call) => call[0] === 'drawImage')).toHaveLength(1);
+});
+
+test('a measured strip maps its row window and wraps a shifted fill', () => {
+  const { calls, ctx } = recordingContext();
+  drawPrintTexture(ctx, state({
+    width: 100,
+    height: 40,
+    objects: [
+      { id: 'a', type: 'rect', artworkRole: 'body_colour_fill', x: 0, y: 0, width: 50, height: 40, rotation: 0, scaleX: 1, scaleY: 1, fill: '#ff0000' },
+      { id: 'b', type: 'rect', artworkRole: 'body_colour_fill', x: 50, y: 0, width: 50, height: 40, rotation: 0, scaleX: 1, scaleY: 1, fill: '#00ff00' },
+    ],
+  }), { x: 0, y: 0, width: 100, height: 40 }, new Map(), 50, 20, '#ffffff', {
+    bodyFillLayout: { flipX: false, shiftU: 0.25, rowStart: 0.25, rowEnd: 0.75 },
+  });
+  expect(bandFillSlices(false, 0.25)).toEqual([
+    { u0: 0, u1: 0.75, su0: 0.25, su1: 1 },
+    { u0: 0.75, u1: 1, su0: 0, su1: 0.25 },
+  ]);
+  expect(calls).toContainEqual(['rect', 0, 0, 37.5, 20]);
+  expect(calls).toContainEqual(['translate', -12.5, -10]);
+  expect(calls).toContainEqual(['scale', 0.5, 1]);
+  expect(calls.filter((call) => call[0] === 'drawImage').length).toBeGreaterThan(1);
+  expect(calls.some((call) => call[0] === 'fillText')).toBe(false);
 });
