@@ -1,13 +1,17 @@
 import {
+  bodyFillLayoutFor,
   calibratedBodyUvs,
   cylindricalBodyUvs,
   fitAngularU,
   flipAngularFit,
+  measureBodyFillLayouts,
   orderUvReferences,
   shouldGenerateCylindricalBodyUvs,
   unwrapTriangleU,
   uvBoundsDegenerate,
+  vSlopeOf,
   wallFacing,
+  wallLayoutOf,
 } from './bodyCylinderUv';
 
 function positions(points: Array<[number, number, number]>) {
@@ -200,6 +204,136 @@ test('wallFacing reads inner and outer walls from the normals', () => {
   expect(wallFacing(pos, normalsFor(-1))).toBe('inner');
   expect(wallFacing(pos, normalsFor(1))).toBe('outer');
   expect(wallFacing(pos, null)).toBe('unknown');
+});
+
+function wall(
+  radius: number,
+  segments: number,
+  yBottom: number,
+  yTop: number,
+  authoredU: (turns: number) => number,
+  authoredV: (top: boolean) => number = (top) => (top ? 0 : 1),
+) {
+  const pts: Array<[number, number, number]> = [];
+  const pairs: Array<[number, number]> = [];
+  const at = (segment: number, top: boolean) => {
+    const turns = -0.5 + segment / segments;
+    const angle = turns * TURN;
+    pts.push([
+      radius * Math.cos(angle),
+      top ? yTop : yBottom,
+      radius * Math.sin(angle),
+    ]);
+    pairs.push([authoredU(turns), authoredV(top)]);
+  };
+  for (let segment = 0; segment < segments; segment += 1) {
+    const next = segment + 1;
+    [[segment, true], [segment, false], [next, true], [next, true], [segment, false], [next, false]]
+      .forEach(([index, top]) => at(index as number, top as boolean));
+  }
+  return { pts, pairs };
+}
+
+function uvFromArray(values: Float32Array) {
+  return {
+    count: values.length / 2,
+    getX: (index: number) => values[index * 2],
+    getY: (index: number) => values[index * 2 + 1],
+  };
+}
+
+test('vSlopeOf is positive when v is zero at the top and negative when reversed', () => {
+  const upright = wall(0.03, 24, -0.0125, 0.0125, insideU);
+  const reversed = wall(0.03, 24, -0.0125, 0.0125, insideU, (top) => (top ? 1 : 0));
+  expect(vSlopeOf(positions(upright.pts), uvs(upright.pairs))).toBeCloseTo(1, 4);
+  expect(vSlopeOf(positions(reversed.pts), uvs(reversed.pairs))).toBeCloseTo(-1, 4);
+  expect(vSlopeOf(positions([]), uvs([]))).toBe(0);
+});
+
+test('opposite u directions mirror with no shift, and the strip keeps its height window', () => {
+  // The live band: outside u decreases from 0.75, inside u increases from 0.25,
+  // and the inside print is the middle of the full inner wall.
+  const outside = wall(0.03, 48, -0.0125, 0.0125, outsideU);
+  const inside = wall(0.0285, 48, -0.008224, 0.008224, insideU);
+  const bodyMesh = wall(0.0286, 36, -0.0125, 0.0125, () => 0.5);
+  const reference = flipAngularFit(fitAngularU(positions(outside.pts), uvs(outside.pairs))!);
+  const generated = calibratedBodyUvs(positions(bodyMesh.pts), reference);
+  unwrapTriangleU(generated);
+  const layouts = measureBodyFillLayouts([
+    {
+      id: 'Print_outside',
+      positions: positions(outside.pts),
+      uv: uvs(outside.pairs),
+    },
+    {
+      id: 'Print_inside',
+      inside: true,
+      positions: positions(inside.pts),
+      uv: uvs(inside.pairs),
+    },
+    {
+      id: 'Body',
+      body: true,
+      positions: positions(bodyMesh.pts),
+      uv: uvFromArray(generated),
+    },
+  ]);
+  const strip = layouts.get('Print_inside');
+  const body = layouts.get('Body');
+  expect(layouts.has('Print_outside')).toBe(false);
+  expect(strip?.flipX).toBe(true);
+  expect(strip?.shiftU).toBeCloseTo(0, 3);
+  expect(strip?.rowStart).toBeCloseTo(0.171, 3);
+  expect(strip?.rowEnd).toBeCloseTo(0.829, 3);
+  expect(strip && strip.rowStart < strip.rowEnd).toBe(true);
+  expect(body?.flipX).toBe(true);
+  expect(body?.shiftU).toBeCloseTo(0, 3);
+  expect(body?.rowStart).toBeCloseTo(0, 3);
+  expect(body?.rowEnd).toBeCloseTo(1, 3);
+});
+
+test('same u direction shifts by the offset difference and does not mirror', () => {
+  const referenceU = (turns: number) => ((0.2 + turns) % 1 + 1) % 1;
+  const shiftedU = (turns: number) => ((0.55 + turns) % 1 + 1) % 1;
+  const reference = wall(0.03, 36, -0.01, 0.01, referenceU);
+  const shifted = wall(0.028, 36, -0.01, 0.01, shiftedU);
+  const layouts = measureBodyFillLayouts([
+    { id: 'outside', positions: positions(reference.pts), uv: uvs(reference.pairs) },
+    {
+      id: 'inside',
+      inside: true,
+      positions: positions(shifted.pts),
+      uv: uvs(shifted.pairs),
+    },
+  ]);
+  const layout = layouts.get('inside');
+  expect(layout?.flipX).toBe(false);
+  expect(layout?.shiftU).toBeCloseTo(0.65, 3);
+  expect(layout?.rowStart).toBeCloseTo(0, 3);
+  expect(layout?.rowEnd).toBeCloseTo(1, 3);
+});
+
+test('a surface whose v runs upward is not drawn upside down', () => {
+  const reference = wallLayoutOf(
+    positions(wall(0.03, 24, -0.0125, 0.0125, outsideU).pts),
+    uvs(wall(0.03, 24, -0.0125, 0.0125, outsideU).pairs),
+  )!;
+  const flipped = wall(0.0285, 24, -0.008224, 0.008224, insideU, (top) => (top ? 1 : 0));
+  const surface = wallLayoutOf(positions(flipped.pts), uvs(flipped.pairs))!;
+  const upright = wallLayoutOf(
+    positions(wall(0.0285, 24, -0.008224, 0.008224, insideU).pts),
+    uvs(wall(0.0285, 24, -0.008224, 0.008224, insideU).pairs),
+  )!;
+  const height = wallLayoutOf(
+    positions(wall(0.0286, 24, -0.0125, 0.0125, insideU).pts),
+    uvs(wall(0.0286, 24, -0.0125, 0.0125, insideU).pairs),
+  )!;
+  const matched = bodyFillLayoutFor(reference, upright, height);
+  const reversed = bodyFillLayoutFor(reference, surface, height);
+  expect(matched.rowStart).toBeLessThan(matched.rowEnd);
+  expect(reversed.rowStart).toBeCloseTo(matched.rowEnd, 3);
+  expect(reversed.rowEnd).toBeCloseTo(matched.rowStart, 3);
+  expect(reversed.rowStart).toBeGreaterThan(reversed.rowEnd);
 });
 
 test('orderUvReferences uses inside faces as authored and flips outside faces', () => {

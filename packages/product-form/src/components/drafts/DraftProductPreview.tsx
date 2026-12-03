@@ -7,10 +7,13 @@ import {
   cylindricalBodyUvs,
   fitAngularU,
   flipAngularFit,
+  measureBodyFillLayouts,
   orderUvReferences,
   shouldGenerateCylindricalBodyUvs,
   unwrapTriangleU,
   wallFacing,
+  type BodyFillLayout,
+  type BodyFillSurface,
 } from '../../utils/bodyCylinderUv';
 import {
   bodyFillModeForSurface,
@@ -190,6 +193,7 @@ async function mountPreview(
   const images = new Map<string, HTMLImageElement>();
   const pending = new Set<string>();
   let materials = new Map<string, any[]>();
+  let bodyFillLayouts = new Map<string, BodyFillLayout>();
   let root: { scale: { y: number } } = { scale: { y: 1 } };
   let frameId = 0;
 
@@ -268,7 +272,14 @@ async function mountPreview(
               size.width,
               size.height,
               bodyColourFromDesign(plan.state, props.variations),
-              { mirrorBodyFill: plan.mirror },
+              {
+                mirrorBodyFill: plan.mirror,
+                // inside_colour paints the inside design on its own, not the
+                // outside pattern these layouts were measured against.
+                bodyFillLayout: bodyFillModeForSurface(surface) === 'inside_colour'
+                  ? undefined
+                  : bodyFillLayouts.get(name),
+              },
             );
             entry.texture.needsUpdate = true;
             mat.map = entry.texture;
@@ -334,6 +345,7 @@ async function mountPreview(
         {
           mirrorBodyFill: insidePrint,
           transposeBodyFill: insidePrint,
+          bodyFillLayout: bodyFillLayouts.get(surface.materialName),
           bodyFillState,
           template,
         },
@@ -416,6 +428,11 @@ async function mountPreview(
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
     prepareDegenerateUvMeshes(gltf.scene, THREE, getProps().surfaces, materials);
+    bodyFillLayouts = measurePreviewBodyFillLayouts(
+      gltf.scene,
+      THREE,
+      getProps().surfaces,
+    );
     tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
@@ -527,6 +544,40 @@ function prepareDegenerateUvMeshes(
     unwrapTriangleU(generated);
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
   });
+}
+
+/**
+ * Measures how each painted surface's UVs run around the band, after any
+ * generated body UVs exist. Inside prints and the body wall then share one
+ * placement of the fill.
+ */
+function measurePreviewBodyFillLayouts(
+  root: any,
+  THREE: any,
+  surfaces: PreviewSurfaceBinding[] = [],
+): Map<string, BodyFillLayout> {
+  root.updateMatrixWorld(true);
+  const byName = new Map<string, BodyFillSurface>();
+  root.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position || !obj.geometry?.attributes?.uv) return;
+    const uv = uvReader(obj.geometry.attributes.uv);
+    if (!uv) return;
+    const positions = worldPositionReader(THREE, obj);
+    meshMaterials(obj).forEach((mat) => {
+      const name = mat?.name;
+      if (!name || byName.has(name)) return;
+      const binding = (surfaces || []).find((surface) => surface.materialName === name);
+      if (!binding) return;
+      byName.set(name, {
+        id: name,
+        inside: binding.role === 'print' && mirrorBodyFillOnSurface(name),
+        body: binding.role === 'body',
+        positions,
+        uv,
+      });
+    });
+  });
+  return measureBodyFillLayouts([...byName.values()]);
 }
 
 function tuneInsidePrintDepth(root: any, surfaces: PreviewSurfaceBinding[]) {

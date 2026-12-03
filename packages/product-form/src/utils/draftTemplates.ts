@@ -1041,9 +1041,61 @@ export function bodyColourSliceBoxes(template: any, count: number): number[][] {
   return splitBbox(bodyColourBounds(template), count);
 }
 
+function sinc(value: number): number {
+  return Math.abs(value) < 1e-8 ? 1 : Math.sin(value) / value;
+}
+
+function oneMinusCosOver(value: number): number {
+  return Math.abs(value) < 1e-8 ? 0 : (1 - Math.cos(value)) / value;
+}
+
+/** Mean of sin(frequency * x + phase) across one trip around the band. */
+function sinusoidMean(frequency: number, phase: number): number {
+  return (Math.cos(phase) - Math.cos(frequency + phase)) / frequency;
+}
+
+/**
+ * Projects sin(frequency * x + phase) onto one whole cycle of the band.
+ * The result is the pair of coefficients for sin(2 * pi * harmonic * x)
+ * and cos(2 * pi * harmonic * x).
+ */
+function sinusoidHarmonic(
+  frequency: number,
+  phase: number,
+  harmonic: number,
+): { sin: number; cos: number } {
+  const omega = Math.PI * 2 * harmonic;
+  const difference = frequency - omega;
+  const sum = frequency + omega;
+  const sinSin = 0.5 * (sinc(difference) - sinc(sum));
+  const cosSin = 0.5 * (oneMinusCosOver(sum) - oneMinusCosOver(difference));
+  const sinCos = 0.5 * (oneMinusCosOver(sum) + oneMinusCosOver(difference));
+  const cosCos = 0.5 * (sinc(sum) + sinc(difference));
+  const along = Math.cos(phase);
+  const across = Math.sin(phase);
+  return {
+    sin: 2 * (along * sinSin + across * cosSin),
+    cos: 2 * (along * sinCos + across * cosCos),
+  };
+}
+
+/**
+ * Smooth blend of two waves along the band. The original waves are not a whole
+ * number of cycles, so a repeating texture showed a hard vertical seam. They
+ * are projected onto the first two whole cycles, which keeps the same broad
+ * blend and makes the left and right edges meet.
+ */
 export function swirlUnit(nx: number, ny: number): number {
-  const wave = Math.sin(nx * 6 + Math.sin(ny * 4) * 2) * 0.5
-    + Math.sin(ny * 5 + nx * 3) * 0.5;
+  const vertical = Math.sin(ny * 4) * 2;
+  const diagonal = ny * 5;
+  let wave = 0.5 * sinusoidMean(6, vertical) + 0.5 * sinusoidMean(3, diagonal);
+  for (let harmonic = 1; harmonic <= 2; harmonic += 1) {
+    const length = sinusoidHarmonic(6, vertical, harmonic);
+    const cross = sinusoidHarmonic(3, diagonal, harmonic);
+    const angle = Math.PI * 2 * harmonic * nx;
+    wave += 0.5 * ((length.sin + cross.sin) * Math.sin(angle)
+      + (length.cos + cross.cos) * Math.cos(angle));
+  }
   return Math.min(1, Math.max(0, (wave + 1) / 2));
 }
 
