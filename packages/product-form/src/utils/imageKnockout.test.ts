@@ -1,5 +1,10 @@
 import { FieldType } from './types';
-import { embossFaceColour, resolveEmbossFaceColour } from './engravedEffect';
+import {
+  embossFaceColour,
+  parseCssHexColour,
+  recessColour,
+  resolveEmbossFaceColour,
+} from './engravedEffect';
 import {
   buildKnockoutMaskAlphas,
   DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
@@ -96,6 +101,27 @@ test('image_fill bindings resolve colour source and target fields', () => {
     whiteThreshold: 240,
     engravedDepth: true,
     colourMode: 'auto',
+  });
+});
+
+test('mergeKnockoutOptions reads darkenFactor and lightenFactor', () => {
+  const template = {
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'text_fill',
+        targetFieldId: 3,
+        knockout: {
+          engravedDepth: true,
+          darkenFactor: 0.9,
+          lightenFactor: 1.12,
+        },
+      }],
+    },
+  };
+  expect(mergeKnockoutOptions(template, 2, 3)).toMatchObject({
+    darkenFactor: 0.9,
+    lightenFactor: 1.12,
   });
 });
 
@@ -320,6 +346,60 @@ test('designer image patch applies knockout when template has image_fill', () =>
     merchiFieldId: 1,
     fill: '#ff00aa',
     engravedDepth: true,
+  });
+});
+
+test('knockoutEngravedSurface uses fill as deboss hint in auto colour mode', () => {
+  const surface = knockoutEngravedSurface(
+    { bandColour: '#00aa00', colourMode: 'auto' },
+    '#cc0000',
+    'deboss',
+  );
+  expect(surface.insideColourHint).toBe('#cc0000');
+  const face = parseCssHexColour(recessColour(surface))!;
+  expect(face.r).toBeGreaterThanOrEqual(178);
+  expect(face.g).toBeLessThan(90);
+});
+
+test('knockoutOptionsForRender supplies picked fill for image_fill deboss', () => {
+  const template = {
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'image_fill',
+        targetFieldId: 9,
+        knockout: { engravedDepth: true, relief: 'deboss', colourMode: 'auto' },
+      }],
+    },
+  };
+  const state = {
+    width: 200,
+    height: 40,
+    objects: [{
+      type: 'rect',
+      fill: '#00aa00',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 40,
+    }],
+  };
+  const obj = {
+    type: 'image',
+    artworkRole: 'image_fill',
+    merchiFieldId: 9,
+    colourFieldId: 2,
+    fill: '#cc0000',
+    engravedDepth: true,
+    x: 0,
+    y: 0,
+    width: 60,
+    height: 40,
+  };
+  expect(knockoutOptionsForRender(state as any, obj as any, template)).toMatchObject({
+    bandColour: '#00aa00',
+    insideColourHint: '#cc0000',
+    colourMode: 'auto',
   });
 });
 

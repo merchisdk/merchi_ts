@@ -166,3 +166,40 @@ test('segmented body fill yields per-segment colour under engraved object', () =
   assert.ok(debossed);
   assert.ok(embossed);
 });
+
+test('deboss shadow stays on rim; interior keeps picked ink red on green band', () => {
+  const { engraved } = loadModules();
+  const {
+    applyDebossFromMask,
+    engravedMetricsForSize,
+    parseCssHexColour,
+  } = engraved;
+
+  const w = 80;
+  const h = 40;
+  const mask = createCanvas(w, h);
+  const mctx = mask.getContext('2d');
+  mctx.fillStyle = '#ffffff';
+  mctx.fillRect(16, 6, 48, 28);
+
+  const band = '#00aa00';
+  const ink = '#cc0000';
+  const out = createCanvas(w, h);
+  const ctx = out.getContext('2d');
+  applyDebossFromMask(
+    ctx,
+    mask,
+    w,
+    h,
+    { bandColour: band, insideColourHint: ink },
+    engravedMetricsForSize(h),
+  );
+
+  const cx = 40;
+  const cy = 20;
+  const px = ctx.getImageData(cx, cy, 1, 1).data;
+  const inkRgb = parseCssHexColour(ink);
+  assert.ok(px[3] > 200, 'interior should be opaque');
+  assert.ok(px[0] >= inkRgb.r - 35, 'interior red should stay near picked ink');
+  assert.ok(px[1] < 90, 'interior should not muddy with band green');
+});

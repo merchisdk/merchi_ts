@@ -1,0 +1,45 @@
+name: Product form
+
+on:
+  pull_request:
+    paths:
+      - packages/product-form/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/product-form.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/product-form/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/product-form.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - name: Native libraries for node-canvas
+        run: sudo apt-get update && sudo apt-get install -y build-essential libcairo2-dev libpango1.0-dev libjpeg-dev libgif-dev librsvg2-dev
+      - run: pnpm install --frozen-lockfile
+      - run: npm rebuild canvas
+        working-directory: packages/product-form
+      - name: Unit tests
+        working-directory: packages/product-form
+        run: npx --yes react-scripts@5.0.1 test --watchAll=false --roots "<rootDir>/src"
+      - name: Build SDK for DOM tests
+        run: pnpm --filter @merchi/sdk build
+      - name: DOM tests
+        working-directory: packages/product-form
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}/artifacts
+        run: pnpm run test:dom

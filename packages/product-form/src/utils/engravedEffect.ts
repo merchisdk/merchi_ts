@@ -199,21 +199,51 @@ export function engravedSurfaceForRelief(
 export function recessColour({
   bandColour,
   insideColourHint,
-  insideBlend = DEFAULT_DEBOSS_INSIDE_BLEND,
-  darkenFactor = 0.82,
+  insideBlend,
+  darkenFactor,
 }: DebossOptions): string {
-  const darkBand = shadeCssColour(bandColour, darkenFactor - 1);
+  const bandDarken = darkenFactor ?? 0.82;
+  const darkBand = shadeCssColour(bandColour, bandDarken - 1);
   if (!insideColourHint) return darkBand;
   const hint = insideColourHint.toLowerCase();
   const band = bandColour.toLowerCase();
   if (hint === band) return darkBand;
-  const darkHint = shadeCssColour(insideColourHint, darkenFactor - 1);
+  const hintDarken = darkenFactor ?? 1;
+  const darkHint = shadeCssColour(insideColourHint, hintDarken - 1);
   const blend = insideBlend ?? DEFAULT_DEBOSS_INSIDE_BLEND;
   return blendCssColours(darkBand, darkHint, blend);
 }
 
 export function pixelLuminance(r: number, g: number, b: number): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/** Thin edge strip: the shape minus itself moved by (dx, dy), so only one rim is tinted. */
+export function edgeStrip(
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+  dx: number,
+  dy: number,
+  colour: string,
+  blur = 0,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const overlay = document.createElement('canvas');
+  overlay.width = width;
+  overlay.height = height;
+  const ctx = overlay.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = colour;
+  if (blur > 0) ctx.filter = `blur(${blur}px)`;
+  ctx.fillRect(0, 0, width, height);
+  ctx.filter = 'none';
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(mask, dx, dy, width, height);
+  ctx.globalCompositeOperation = 'source-over';
+  return overlay;
 }
 
 function innerOverlay(
@@ -243,6 +273,34 @@ function innerOverlay(
 
 function darkestRecessFloorLum(recessRgb: { r: number; g: number; b: number }): number {
   return pixelLuminance(recessRgb.r, recessRgb.g, recessRgb.b) * 0.82;
+}
+
+const DEBOSS_FACE_RESTORE_ALPHA = 232;
+
+/** Keep recessed face pixels before edge shading; rims keep multiply/highlight. */
+function restoreDebossFaceInterior(
+  wctx: CanvasRenderingContext2D,
+  faceSnapshot: ImageData,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+): void {
+  const maskCanvas = mask as HTMLCanvasElement;
+  const maskCtx = maskCanvas.getContext?.('2d');
+  if (!maskCtx) return;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  const workData = wctx.getImageData(0, 0, width, height);
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const edge = maskData[offset];
+    const alpha = maskData[offset + 3];
+    const shapeAlpha = Math.max(alpha, edge);
+    if (shapeAlpha < DEBOSS_FACE_RESTORE_ALPHA) continue;
+    workData.data[offset] = faceSnapshot.data[offset];
+    workData.data[offset + 1] = faceSnapshot.data[offset + 1];
+    workData.data[offset + 2] = faceSnapshot.data[offset + 2];
+    workData.data[offset + 3] = faceSnapshot.data[offset + 3];
+  }
+  wctx.putImageData(workData, 0, 0);
 }
 
 /**
@@ -344,19 +402,21 @@ export function applyDebossFromMask(
     wctx.globalCompositeOperation = 'source-over';
   }
 
+  const faceSnapshot = wctx.getImageData(0, 0, width, height);
+
   const shadowPeak = shadeCssColour(deboss.bandColour, shade.shadowShade);
   const shadowFill = shade.shadowBlendToRecess > 0
     ? blendCssColours(recess, shadowPeak, shade.shadowBlendToRecess)
     : shadowPeak;
   const shadowBlur = metrics.blur * shade.shadowBlurScale;
-  const shadow = innerOverlay(
+  const shadow = edgeStrip(
     smoothMask,
     width,
     height,
-    -shadowOx,
-    -shadowOy,
-    shadowBlur,
+    shadowOx * 2,
+    shadowOy * 2,
     shadowFill,
+    shadowBlur,
   );
   if (shadow) {
     wctx.save();
@@ -367,14 +427,15 @@ export function applyDebossFromMask(
   }
 
   const highlightFill = shadeCssColour(deboss.bandColour, shade.highlightLift);
-  const highlight = innerOverlay(
+  const highlightBlur = Math.max(1, metrics.blur * (lum >= 0.82 ? 0.35 : 0.42));
+  const highlight = edgeStrip(
     smoothMask,
     width,
     height,
-    hiOx,
-    hiOy,
-    Math.max(1, metrics.blur * (lum >= 0.82 ? 0.35 : 0.42)),
+    -hiOx * 2,
+    -hiOy * 2,
     highlightFill,
+    highlightBlur,
   );
   if (highlight) {
     wctx.save();
@@ -383,6 +444,8 @@ export function applyDebossFromMask(
     wctx.drawImage(highlight, 0, 0, width, height);
     wctx.restore();
   }
+
+  restoreDebossFaceInterior(wctx, faceSnapshot, smoothMask, width, height);
 
   wctx.globalAlpha = 1;
   wctx.globalCompositeOperation = 'destination-in';

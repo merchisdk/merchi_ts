@@ -1,4 +1,5 @@
 import {
+  applyDebossFromMask,
   bandLuminance,
   debossShadingForBand,
   embossShadingForBand,
@@ -75,6 +76,68 @@ test('recessColour insideBlend override shifts toward fill hint', () => {
   )!;
   expect(strong.g).toBeGreaterThan(subtle.g);
   expect(strong.r).toBeGreaterThan(subtle.r);
+});
+
+test('recessColour keeps picked ink dominant with default insideBlend', () => {
+  const band = '#00aa00';
+  const ink = '#cc0000';
+  const mixed = parseCssHexColour(
+    recessColour({ bandColour: band, insideColourHint: ink }),
+  )!;
+  expect(mixed.r).toBeGreaterThanOrEqual(178);
+  expect(mixed.g).toBeLessThan(mixed.r);
+  const softened = recessColour({
+    bandColour: band,
+    insideColourHint: ink,
+    darkenFactor: 0.9,
+    insideBlend: 1,
+  });
+  const softenedRgb = parseCssHexColour(softened)!;
+  expect(softenedRgb.r).toBeGreaterThan(155);
+  expect(softenedRgb.r).toBeLessThan(204);
+});
+
+test('debossOptionsForObject reads darkenFactor and lightenFactor from binding', () => {
+  const state = {
+    width: 200,
+    height: 40,
+    objects: [{
+      type: 'rect' as const,
+      fill: '#00aa00',
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 40,
+    }],
+  };
+  const template = {
+    customisationMap: {
+      fieldBindings: [{
+        fieldId: 2,
+        role: 'text_fill',
+        targetFieldId: 3,
+        knockout: {
+          engravedDepth: true,
+          darkenFactor: 0.92,
+          lightenFactor: 1.08,
+        },
+      }],
+    },
+  };
+  const obj = {
+    type: 'text' as const,
+    fill: '#cc0000',
+    merchiFieldId: 3,
+    colourFieldId: 2,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 40,
+  };
+  expect(debossOptionsForObject(state as any, obj as any, template)).toMatchObject({
+    darkenFactor: 0.92,
+    lightenFactor: 1.08,
+  });
 });
 
 test('debossOptionsForObject reads knockout insideBlend from field binding', () => {
@@ -240,6 +303,40 @@ test('debossOptionsForObject keeps distinct message fill hint without band sourc
   const opts = debossOptionsForObject(state as any, obj as any);
   expect(opts.insideColourHint).toBe('#00ff00');
   expect(opts.colourSource).toBeUndefined();
+});
+
+test('applyDebossFromMask keeps ink red on a green band in the letter interior', () => {
+  if (typeof document === 'undefined') return;
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('2d')) return;
+  const w = 80;
+  const h = 40;
+  const mask = document.createElement('canvas');
+  mask.width = w;
+  mask.height = h;
+  const mctx = mask.getContext('2d');
+  if (!mctx) return;
+  mctx.fillStyle = '#ffffff';
+  mctx.fillRect(16, 6, 48, 28);
+
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (!ctx) return;
+  const metrics = engravedMetricsForSize(h);
+  applyDebossFromMask(
+    ctx,
+    mask,
+    w,
+    h,
+    { bandColour: '#00aa00', insideColourHint: '#cc0000' },
+    metrics,
+  );
+  const px = ctx.getImageData(40, 20, 1, 1).data;
+  expect(px[3]).toBeGreaterThan(200);
+  expect(px[0]).toBeGreaterThan(170);
+  expect(px[1]).toBeLessThan(80);
 });
 
 test('knockoutBindingForFields matches target field not just first colour binding', () => {

@@ -145,6 +145,7 @@ export async function exportDraftPngs(
   templateSources: string[],
   fixedSizeFieldIds: number[],
   hooks?: DraftExportHooks,
+  canvasTemplate?: any,
 ): Promise<{ draft: string; canvasPreview: string }> {
   const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
   const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
@@ -197,8 +198,8 @@ export async function exportDraftPngs(
           const raster = rasterText(
             shown,
             height,
-            debossOptionsForObject(state, shown),
-            engravedReliefForObject(shown),
+            debossOptionsForObject(state, shown, canvasTemplate),
+            engravedReliefForObject(shown, canvasTemplate),
           );
           if (raster) {
             artwork.add(new Konva.Image({ ...geometry, image: raster }));
@@ -220,7 +221,7 @@ export async function exportDraftPngs(
             width,
             height,
             obj.fill || '#111111',
-            knockoutOptionsForRender(state, obj),
+            knockoutOptionsForRender(state, obj, canvasTemplate),
             height,
           ) || image;
         }
