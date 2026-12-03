@@ -303,6 +303,28 @@ function scaleRgbChannels(data: Uint8ClampedArray, factor: number): void {
   }
 }
 
+/** Rim passes can zero work alpha via multiply; restore opaque alpha from the knockout mask. */
+function repairDebossWorkAlpha(
+  wctx: CanvasRenderingContext2D,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+): void {
+  const maskCanvas = mask as HTMLCanvasElement;
+  const maskCtx = maskCanvas.getContext?.('2d');
+  if (!maskCtx) return;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  const workData = wctx.getImageData(0, 0, width, height);
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const maskAlpha = maskData[offset + 3];
+    if (maskAlpha < 4) continue;
+    const workAlpha = workData.data[offset + 3];
+    if (workAlpha >= maskAlpha - 2) continue;
+    workData.data[offset + 3] = maskAlpha;
+  }
+  wctx.putImageData(workData, 0, 0);
+}
+
 /** Keep recessed face pixels before edge shading; rims keep multiply/highlight. */
 function restoreDebossFaceInterior(
   wctx: CanvasRenderingContext2D,
@@ -456,14 +478,17 @@ export function applyDebossFromMask(
   paintRim(-rimW, 0, rimHighlight, 'source-atop', rimHighlightAlpha);
   paintRim(0, -rimW, rimHighlight, 'source-atop', rimHighlightAlpha);
 
-  restoreDebossFaceInterior(wctx, faceSnapshot, smoothMask, width, height);
+  const coverageMask = mask;
+  restoreDebossFaceInterior(wctx, faceSnapshot, coverageMask, width, height);
 
   wctx.globalAlpha = 1;
   wctx.globalCompositeOperation = 'destination-in';
   wctx.drawImage(smoothMask, 0, 0, width, height);
   wctx.globalCompositeOperation = 'source-over';
 
-  exportDebossLayer(ctx, wctx, smoothMask, width, height, bandRgb, recessRgb);
+  repairDebossWorkAlpha(wctx, coverageMask, width, height);
+
+  exportDebossLayer(ctx, wctx, coverageMask, width, height, bandRgb, recessRgb);
 }
 
 /** Fixed 1× emboss lighting (CSS-like text-shadow stack). */
