@@ -1396,9 +1396,9 @@
 }
 
 .merchi-product-draft-cta-tab.is-active {
-  background: #fff;
-  color: #111827;
-  border-color: #2563eb;
+  background: var(--background, #fff);
+  color: var(--foreground, var(--color-text-primary, #111827));
+  border-color: var(--color-brand, var(--color-accent, #2563eb));
 }
 
 .merchi-product-draft-cta-panel {
@@ -1469,8 +1469,12 @@
 
 .merchi-product-draft-cta-btn {
   border: 0;
-  background: #111827;
+  background: var(--color-accent, var(--color-brand, #111827));
   color: #fff;
+}
+
+.merchi-product-draft-cta-btn:hover {
+  background: color-mix(in srgb, var(--color-accent, var(--color-brand, #111827)) 88%, #000);
 }
 
 .merchi-product-draft-cta-download {
@@ -1484,8 +1488,8 @@
 }
 
 .merchi-product-draft-cta-download.is-open {
-  border-color: #2563eb;
-  background: #fff;
+  border-color: var(--color-brand, var(--color-accent, #2563eb));
+  background: var(--background, #fff);
 }
 
 .merchi-product-draft-cta-download.is-open svg:last-child {
@@ -1611,19 +1615,21 @@
 }
 
 .merchi-product-draft-sheet {
-  --merchi-draft-bg: #1b1d22;
-  --merchi-draft-surface: #23252b;
-  --merchi-draft-raised: #33353d;
-  --merchi-draft-hover: #3d4049;
-  --merchi-draft-border: #3a3d46;
-  --merchi-draft-text: #f4f4f5;
-  --merchi-draft-muted: #a1a1aa;
-  --merchi-draft-accent: #2f3cc2;
+  --merchi-draft-text: var(--foreground, var(--color-text-primary, #1a1a1a));
+  --merchi-draft-surface: var(--background, #ffffff);
+  --merchi-draft-bg: var(--color-surface-muted, #f7f7f7);
+  --merchi-draft-raised: color-mix(in srgb, var(--merchi-draft-text) 6%, var(--merchi-draft-surface));
+  --merchi-draft-hover: color-mix(in srgb, var(--merchi-draft-text) 10%, var(--merchi-draft-surface));
+  --merchi-draft-border: color-mix(in srgb, var(--merchi-draft-text) 14%, transparent);
+  --merchi-draft-muted: var(--color-text-secondary, #6b7280);
+  --merchi-draft-accent: var(--color-brand, var(--color-accent, #2563eb));
   --merchi-draft-accent-text: #ffffff;
-  --merchi-draft-accent-soft: #a5b4fc;
-  --merchi-draft-done: #22c55e;
+  --merchi-draft-accent-soft: var(--merchi-draft-accent);
+  --merchi-draft-done: var(--color-accent, var(--color-brand, #111827));
   --merchi-draft-done-text: #ffffff;
-  --merchi-draft-danger: #f87171;
+  --merchi-draft-danger: #dc2626;
+  --merchi-draft-stage: var(--merchi-draft-surface);
+  font-family: var(--font-sans, inherit);
   position: fixed;
   inset: 0;
   z-index: 12000;
@@ -1722,7 +1728,7 @@
 }
 
 .merchi-product-draft-done-btn:hover:not(:disabled) {
-  background: #16a34a;
+  background: color-mix(in srgb, var(--merchi-draft-done) 88%, #000);
 }
 
 .merchi-product-draft-done-btn:disabled {
@@ -1786,14 +1792,20 @@
 
 .merchi-product-draft-confirm-actions button.is-leave {
   background: var(--merchi-draft-danger);
-  color: #1b1d22;
+  color: #ffffff;
 }
 
 .merchi-product-draft-confirm-actions button.is-leave:hover {
-  background: #ef4444;
+  background: color-mix(in srgb, var(--merchi-draft-danger) 85%, #000);
+}
+
+.merchi-product-draft-icon-btn,
+.merchi-product-draft-stepper {
+  border: 1px solid var(--merchi-draft-border);
 }
 
 .merchi-product-draft-icon-btn.is-active {
+  border-color: var(--merchi-draft-accent);
   background: var(--merchi-draft-accent);
   color: var(--merchi-draft-accent-text);
 }
@@ -1845,7 +1857,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 0.9rem;
+  border: 1px solid var(--merchi-draft-border);
+  border-radius: 0.75rem;
   background: var(--merchi-draft-surface);
 }
 
@@ -1866,7 +1879,7 @@
 }
 
 .merchi-product-draft-stage-pane.is-preview {
-  background: #09090b;
+  background: var(--merchi-draft-stage);
 }
 
 .merchi-product-draft-stage-pane.is-closed {
@@ -2020,7 +2033,7 @@
 .merchi-product-draft-error {
   margin: 0;
   padding: 0.4rem 0.85rem;
-  color: #fecaca;
+  color: var(--merchi-draft-danger);
   font-size: 0.8rem;
 }
 
@@ -2029,7 +2042,8 @@
   display: flex;
   gap: 0.5rem;
   padding: 0.4rem;
-  border-radius: 0.9rem;
+  border: 1px solid var(--merchi-draft-border);
+  border-radius: 0.75rem;
   background: var(--merchi-draft-surface);
 }
 
@@ -2073,7 +2087,8 @@
   max-height: 42dvh;
   overflow: auto;
   padding: 0.9rem;
-  border-radius: 0.9rem;
+  border: 1px solid var(--merchi-draft-border);
+  border-radius: 0.75rem;
   background: var(--merchi-draft-surface);
 }
 
@@ -2212,7 +2227,7 @@
   height: 32px;
   padding: 0;
   overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.18);
+  border: 2px solid var(--merchi-draft-border);
   border-radius: 50%;
   color: #ffffff;
   font-size: 0.75rem;
@@ -2228,9 +2243,9 @@
 }
 
 .merchi-product-draft-swatch.is-custom {
-  background: #ffffff;
-  color: #18181b;
-  border-color: rgba(255, 255, 255, 0.92);
+  background: var(--merchi-draft-surface);
+  color: var(--merchi-draft-text);
+  border-color: var(--merchi-draft-border);
 }
 
 .merchi-product-draft-swatch.is-custom svg {
@@ -2576,7 +2591,7 @@
 
 .merchi-product-draft-layer-more:hover,
 .merchi-product-draft-layer-more[aria-expanded='true'] {
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--merchi-draft-text) 8%, transparent);
 }
 
 .merchi-product-draft-layer-menu {
@@ -2587,8 +2602,9 @@
   min-width: 11rem;
   padding: 0.3rem;
   border-radius: 0.6rem;
+  border: 1px solid var(--merchi-draft-border);
   background: var(--merchi-draft-surface);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 
 .merchi-product-draft-layer-menu button {
@@ -2771,7 +2787,7 @@
 }
 
 .merchi-product-draft-btn-primary {
-  background: var(--primary, #2563eb);
+  background: var(--color-accent, var(--color-brand, var(--primary, #2563eb)));
   color: var(--primary-foreground, #fff);
 }
 

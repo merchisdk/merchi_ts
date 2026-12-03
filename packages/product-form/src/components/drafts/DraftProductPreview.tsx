@@ -144,6 +144,20 @@ function activeState(props: {
   return first || null;
 }
 
+function previewStageColour(host: HTMLElement, THREE: typeof import('three')) {
+  const stage = getComputedStyle(host).getPropertyValue('--merchi-draft-stage').trim();
+  const page = getComputedStyle(document.documentElement).getPropertyValue('--background').trim();
+  for (const candidate of [stage, page, '#ffffff']) {
+    if (!candidate) continue;
+    try {
+      return new THREE.Color(candidate);
+    } catch {
+      continue;
+    }
+  }
+  return new THREE.Color('#ffffff');
+}
+
 async function mountPreview(
   host: HTMLDivElement,
   url: string,
@@ -163,7 +177,7 @@ async function mountPreview(
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#09090b');
+  scene.background = previewStageColour(host, THREE);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 100);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
