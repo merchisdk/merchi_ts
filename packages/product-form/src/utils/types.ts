@@ -83,6 +83,8 @@ export interface DraftKnockoutOptions {
    * while whiteThreshold and relief shading still apply.
    */
   keepImageColours?: boolean;
+  /** Band fill pixels under the artwork when fill tracks body colour (segmented / swirl). */
+  bandColourSource?: CanvasImageSource;
 }
 
 export interface DraftEditorPermissions {

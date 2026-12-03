@@ -13,7 +13,12 @@ import {
   isBlankDraftText,
   shadeCssColour,
 } from './engravedEffect';
-import { debossOptionsForObject } from './draftTemplates';
+import {
+  bandColourSourceForObject,
+  debossOptionsForObject,
+  engravedFillTracksBodyBand,
+  hasMultiColourBodyFill,
+} from './draftTemplates';
 import { knockoutBindingForFields, resolveKnockoutRelief } from './imageKnockout';
 
 test('resolveKnockoutRelief back-compat and relief', () => {
@@ -162,6 +167,79 @@ test('bound text placeholders are empty for render paths', () => {
   expect(isBlankDraftText('   ')).toBe(true);
   expect(draftTextForRender('Text')).toBe('Text');
   expect(draftTextForRender(undefined)).toBe('');
+});
+
+test('segmented body fill keeps band-matched engrave options without inside hint', () => {
+  const state = {
+    width: 200,
+    height: 40,
+    objects: [
+      { id: 'a', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 0, y: 0, width: 100, height: 40, fill: '#ff0000', rotation: 0, scaleX: 1, scaleY: 1 },
+      { id: 'b', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 100, y: 0, width: 100, height: 40, fill: '#0000ff', rotation: 0, scaleX: 1, scaleY: 1 },
+    ],
+  };
+  const obj = {
+    type: 'text' as const,
+    x: 10,
+    y: 0,
+    width: 80,
+    height: 40,
+    fill: '#ff0000',
+    merchiFieldId: 3,
+  };
+  expect(hasMultiColourBodyFill(state as any)).toBe(true);
+  const opts = debossOptionsForObject(state as any, obj as any);
+  expect(opts.insideColourHint).toBeUndefined();
+  expect(opts.bandColour.toLowerCase()).toBe('#ff0000');
+  if (typeof document !== 'undefined' && document.createElement('canvas').getContext('2d')) {
+    const source = bandColourSourceForObject(state as any, obj as any, 80, 40);
+    expect(opts.colourSource).toBe(source);
+    expect(source?.width).toBe(80);
+  }
+});
+
+test('engravedFillTracksBodyBand spans segments when fill matches a slice', () => {
+  const state = {
+    width: 200,
+    height: 40,
+    objects: [
+      { id: 'a', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 0, y: 0, width: 100, height: 40, fill: '#ff0000', rotation: 0, scaleX: 1, scaleY: 1 },
+      { id: 'b', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 100, y: 0, width: 100, height: 40, fill: '#0000ff', rotation: 0, scaleX: 1, scaleY: 1 },
+    ],
+  };
+  const spanning = {
+    type: 'text' as const,
+    x: 50,
+    y: 0,
+    width: 100,
+    height: 40,
+    fill: '#ff0000',
+  };
+  expect(engravedFillTracksBodyBand(state as any, spanning as any)).toBe(true);
+  expect(debossOptionsForObject(state as any, spanning as any).insideColourHint).toBeUndefined();
+});
+
+test('debossOptionsForObject keeps distinct message fill hint without band source', () => {
+  const state = {
+    width: 200,
+    height: 40,
+    objects: [
+      { id: 'a', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 0, y: 0, width: 100, height: 40, fill: '#ff0000', rotation: 0, scaleX: 1, scaleY: 1 },
+      { id: 'b', type: 'rect' as const, artworkRole: 'body_colour_fill' as const, x: 100, y: 0, width: 100, height: 40, fill: '#0000ff', rotation: 0, scaleX: 1, scaleY: 1 },
+    ],
+  };
+  const obj = {
+    type: 'text' as const,
+    x: 150,
+    y: 0,
+    width: 40,
+    height: 40,
+    fill: '#00ff00',
+    merchiFieldId: 3,
+  };
+  const opts = debossOptionsForObject(state as any, obj as any);
+  expect(opts.insideColourHint).toBe('#00ff00');
+  expect(opts.colourSource).toBeUndefined();
 });
 
 test('knockoutBindingForFields matches target field not just first colour binding', () => {

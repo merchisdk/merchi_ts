@@ -138,7 +138,9 @@ export function renderKnockoutCanvas(
       fill,
       relief === 'emboss' ? 'emboss' : 'deboss',
     );
-    const colourSource = options?.keepImageColours ? source : undefined;
+    const colourSource = options?.keepImageColours
+      ? source
+      : options?.bandColourSource;
     if (relief === 'emboss') {
       applyEmbossFromMask(ctx, mask, sampleWidth, sampleHeight, surface, metrics, colourSource);
     } else {
