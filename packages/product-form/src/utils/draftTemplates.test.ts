@@ -37,6 +37,9 @@ import {
   variationCanvasContent,
   variationValuePathForGroup,
   visibleTemplatesForGroup,
+  flipHorizontalAboutCenter,
+  objectPointToArtboard,
+  shouldLockImageAspect,
 } from './draftTemplates';
 
 test('productAllowsClientDesign requires both flags and a template', () => {
@@ -1040,4 +1043,112 @@ test('selectedOptionIdsFromVariations parses csv values', () => {
     { value: '1, 2' },
     { value: '2' },
   ])).sort()).toEqual([1, 2]);
+});
+
+function logoBox(patch: Record<string, number>) {
+  return {
+    id: 'logo',
+    type: 'image' as const,
+    x: 0,
+    y: 10,
+    width: 60,
+    height: 40,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    ...patch,
+  };
+}
+
+test('logo bitmap points follow translation, scale, flip, rotation, and offset', () => {
+  const translated = objectPointToArtboard(logoBox({ x: 70, width: 80 }), 50.5, 20);
+  expect(translated.x).toBeCloseTo(120.5);
+  expect(translated.y).toBeCloseTo(30);
+
+  const scaled = objectPointToArtboard(logoBox({ x: 180, width: 200, scaleX: 0.5 }), 190.5, 20);
+  expect(scaled.x).toBeCloseTo(180 + 190.5 * 0.5);
+
+  const flipped = objectPointToArtboard(logoBox({ x: 160, width: 90, scaleX: -1 }), 80.5, 20);
+  expect(flipped.x).toBeCloseTo(160 - 80.5);
+
+  const rotated = objectPointToArtboard(
+    logoBox({ x: 120, y: 10, width: 20, height: 40, rotation: 90 }),
+    10,
+    34.5,
+  );
+  expect(rotated.x).toBeCloseTo(120 - 34.5, 4);
+  expect(rotated.y).toBeCloseTo(20, 4);
+
+  const offset = objectPointToArtboard(logoBox({ x: 160, width: 80, offsetX: 40 }), 70.5, 20);
+  expect(offset.x).toBeCloseTo(190.5);
+});
+
+test('flip keeps the logo center fixed, including when it is rotated', () => {
+  const box = logoBox({ x: 100, y: 40, width: 80, height: 50, rotation: 0, scaleX: 1, scaleY: 1 });
+  const once = flipHorizontalAboutCenter(box);
+  expect(once.scaleX).toBe(-1);
+  expect(once.x).toBeCloseTo(180);
+  expect(once.y).toBeCloseTo(40);
+  const before = objectPointToArtboard(box, 40, 25);
+  const after = objectPointToArtboard({ ...box, ...once }, 40, 25);
+  expect(after.x).toBeCloseTo(before.x);
+  expect(after.y).toBeCloseTo(before.y);
+  const twice = flipHorizontalAboutCenter({ ...box, ...once });
+  expect(twice.scaleX).toBeCloseTo(1);
+  expect(twice.x).toBeCloseTo(100);
+  expect(twice.y).toBeCloseTo(40);
+
+  const turned = logoBox({ x: 40, y: 30, width: 80, height: 40, rotation: 35, scaleX: 1.2, scaleY: 0.8 });
+  const spun = flipHorizontalAboutCenter(turned);
+  const centerBefore = objectPointToArtboard(turned, 40, 20);
+  const centerAfter = objectPointToArtboard({ ...turned, ...spun }, 40, 20);
+  expect(centerAfter.x).toBeCloseTo(centerBefore.x);
+  expect(centerAfter.y).toBeCloseTo(centerBefore.y);
+  expect(spun.scaleX).toBeCloseTo(-1.2);
+});
+
+test('uploads stay ratio locked unless the template explicitly unlocks them', () => {
+  const field = { id: 9, aspectRatioLock: false };
+  expect(shouldLockImageAspect(field)).toBe(true);
+  expect(shouldLockImageAspect(field, {
+    customisationMap: { fieldBindings: [{ fieldId: 9, role: 'image_fill', targetFieldId: 3 }] },
+  })).toBe(true);
+  expect(shouldLockImageAspect(field, {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 9, role: 'image', lockAspectRatio: false }],
+    },
+  })).toBe(false);
+  expect(shouldLockImageAspect(field, {
+    customisationMap: {
+      fieldBindings: [{ fieldId: 4, role: 'image_fill', targetFieldId: 9, lockAspectRatio: false }],
+    },
+  })).toBe(false);
+  expect(shouldLockImageAspect(field, {
+    customisationMap: { lockImageAspectRatio: false },
+  })).toBe(false);
+  expect(shouldLockImageAspect(field, {
+    customisationMap: { lockImageAspectRatio: true },
+  })).toBe(true);
+  expect(shouldLockImageAspect(field, undefined, false)).toBe(false);
+
+  const template = {
+    width: 1000,
+    height: 400,
+    editedByVariationFields: [{ id: 9 }],
+    customisationMap: {
+      regions: [{ role: 'print_area', bbox: [0.1, 0.2, 0.5, 0.5] }],
+    },
+  };
+  const seeded = seedOrSyncCanvas(null, template, [{
+    variationField: { id: 9, fieldType: FieldType.FILE_UPLOAD, aspectRatioLock: false },
+    variationFiles: [{ viewUrl: 'https://cdn.example/logo.png' }],
+  }]);
+  const image = seeded.objects.find((obj) => obj.type === 'image');
+  expect(image?.lockAspectRatio).toBe(true);
+  image!.lockAspectRatio = false;
+  const kept = seedOrSyncCanvas(seeded, template, [{
+    variationField: { id: 9, fieldType: FieldType.FILE_UPLOAD, aspectRatioLock: false },
+    variationFiles: [{ viewUrl: 'https://cdn.example/logo.png' }],
+  }]);
+  expect(kept.objects.find((obj) => obj.type === 'image')?.lockAspectRatio).toBe(false);
 });

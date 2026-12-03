@@ -106,6 +106,12 @@ const CanvasImage = React.forwardRef(function CanvasImage(
   ref: any,
 ) {
   const image = useHtmlImage(obj.src);
+  const nodeRef = useRef<any>(null);
+  const frameRef = useRef<number | null>(null);
+  const gesturingRef = useRef(false);
+  const liveImageRef = useRef<HTMLCanvasElement | null>(null);
+  const propsRef = useRef({ image, obj, state, template });
+  propsRef.current = { image, obj, state, template };
   const knockout = useMemo(() => {
     if (!image || !usesImageKnockout(obj)) return null;
     return renderKnockoutCanvas(
@@ -117,7 +123,10 @@ const CanvasImage = React.forwardRef(function CanvasImage(
       Number(template?.height) || state.height,
     );
   }, [image, obj, state, template]);
-  const shownImage = knockout || image;
+  const shownImage = (gesturingRef.current && liveImageRef.current) || knockout || image;
+  React.useEffect(() => () => {
+    if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
+  }, []);
   React.useEffect(() => {
     if (!image || !obj.lockAspectRatio) return;
     const next = fitInside(
@@ -133,10 +142,69 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     if (sameRatio) return;
     onChange(next);
   }, [image, obj.lockAspectRatio, obj.src]);
+
+  function assignNode(node: any) {
+    nodeRef.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }
+
+  // node.x() is already in artboard space. The stage group scale is a view
+  // transform and Konva removes it before storing the node position.
+  function paintLiveColour() {
+    const node = nodeRef.current;
+    const current = propsRef.current;
+    if (!node || !current.image || !usesImageKnockout(current.obj)) return;
+    const sample = {
+      ...current.obj,
+      x: node.x(),
+      y: node.y(),
+      width: node.width(),
+      height: node.height(),
+      rotation: node.rotation(),
+      scaleX: node.scaleX(),
+      scaleY: node.scaleY(),
+      offsetX: typeof node.offsetX === 'function' ? node.offsetX() : 0,
+      offsetY: typeof node.offsetY === 'function' ? node.offsetY() : 0,
+    };
+    const next = renderKnockoutCanvas(
+      current.image,
+      sample.width,
+      sample.height,
+      sample.fill || '#111111',
+      knockoutOptionsForRender(current.state, sample, current.template),
+      Number(current.template?.height) || current.state.height,
+    );
+    if (!next) return;
+    liveImageRef.current = next;
+    node.image(next);
+    node.getLayer()?.batchDraw();
+  }
+
+  function scheduleLiveColour() {
+    if (!usesImageKnockout(propsRef.current.obj)) return;
+    if (frameRef.current != null) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
+      paintLiveColour();
+    });
+  }
+
+  function endGesture(commit: () => void) {
+    gesturingRef.current = false;
+    if (frameRef.current != null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    commit();
+    paintLiveColour();
+    liveImageRef.current = null;
+  }
+
   if (!shownImage) return null;
   return (
     <KonvaImage
-      ref={ref}
+      ref={assignNode}
       id={obj.id}
       image={shownImage}
       x={obj.x}
@@ -151,8 +219,16 @@ const CanvasImage = React.forwardRef(function CanvasImage(
       listening={listening}
       onClick={onSelect}
       onTap={onSelect}
-      onDragEnd={(e) => onChange({ x: e.target.x(), y: e.target.y() })}
-      onTransformEnd={(e) => {
+      onDragStart={() => {
+        gesturingRef.current = true;
+      }}
+      onDragMove={scheduleLiveColour}
+      onDragEnd={(e) => endGesture(() => onChange({ x: e.target.x(), y: e.target.y() }))}
+      onTransformStart={() => {
+        gesturingRef.current = true;
+      }}
+      onTransform={scheduleLiveColour}
+      onTransformEnd={(e) => endGesture(() => {
         const node = e.target;
         if (!allowRotation) node.rotation(obj.rotation || 0);
         if (!allowScale) {
@@ -189,7 +265,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
           scaleX: sx,
           scaleY: sy,
         });
-      }}
+      })}
     />
   );
 });

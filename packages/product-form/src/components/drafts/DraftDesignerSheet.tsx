@@ -51,6 +51,7 @@ import {
   detachField,
   engravedImagePatchForTemplate,
   fitTextBox,
+  flipHorizontalAboutCenter,
   isBackgroundFill,
   movementLimitForObject,
   productHasVariationGroups,
@@ -1764,7 +1765,7 @@ export default function DraftDesignerSheet({
                   ) : null}
                   <button
                     type='button'
-                    onClick={() => patchSelected({ scaleX: (selected.scaleX || 1) * -1 })}
+                    onClick={() => patchSelected(flipHorizontalAboutCenter(selected))}
                     aria-label='Flip'
                   >
                     <FaExchangeAlt />

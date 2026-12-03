@@ -1285,6 +1285,74 @@ function cssHexFromRgb(r: number, g: number, b: number): string {
   return `#${byte(r)}${byte(g)}${byte(b)}`;
 }
 
+function unitScale(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n !== 0 ? n : 1;
+}
+
+export type ArtboardSamplePoint = { x: number; y: number };
+
+export type ArtboardTransform = {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  rotation?: number;
+  scaleX?: number;
+  scaleY?: number;
+  offsetX?: number;
+  offsetY?: number;
+};
+
+/**
+ * Konva draws a bitmap as translate(x, y), rotate, scale, then translate(-offset).
+ * Local (0, 0) is the bitmap corner before that transform, not the visual top-left
+ * once scale is negative or the offset is the center.
+ */
+export function objectPointToArtboard(
+  obj: ArtboardTransform,
+  localX: number,
+  localY: number,
+): ArtboardSamplePoint {
+  const scaleX = unitScale(obj.scaleX);
+  const scaleY = unitScale(obj.scaleY);
+  const offsetX = Number(obj.offsetX) || 0;
+  const offsetY = Number(obj.offsetY) || 0;
+  const dx = (localX - offsetX) * scaleX;
+  const dy = (localY - offsetY) * scaleY;
+  const rad = ((Number(obj.rotation) || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: (Number(obj.x) || 0) + dx * cos - dy * sin,
+    y: (Number(obj.y) || 0) + dx * sin + dy * cos,
+  };
+}
+
+/** Mirror horizontally around the bitmap centre so the artwork does not jump. */
+export function flipHorizontalAboutCenter<T extends ArtboardTransform>(
+  obj: T,
+): { x: number; y: number; scaleX: number } {
+  const width = Number(obj.width) || 0;
+  const height = Number(obj.height) || 0;
+  const scaleX = unitScale(obj.scaleX);
+  const scaleY = unitScale(obj.scaleY);
+  const nextScaleX = -scaleX;
+  const offsetX = Number(obj.offsetX) || 0;
+  const offsetY = Number(obj.offsetY) || 0;
+  const center = objectPointToArtboard(obj, width / 2, height / 2);
+  const rad = ((Number(obj.rotation) || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = (width / 2 - offsetX) * nextScaleX;
+  const dy = (height / 2 - offsetY) * scaleY;
+  return {
+    x: center.x - (dx * cos - dy * sin),
+    y: center.y - (dx * sin + dy * cos),
+    scaleX: nextScaleX,
+  };
+}
+
 function sampleBodyFillAtPoint(
   state: DraftCanvasState,
   x: number,
@@ -1301,26 +1369,94 @@ function sampleBodyFillAtPoint(
   return cssHexFromRgb(data[0], data[1], data[2]);
 }
 
-/** Crop multi-colour body fill to an object box for engraved face sampling. */
+/**
+ * Band pixels under a logo bitmap.
+ *
+ * Konva paints that bitmap with scale (a negative scaleX is a flip), rotation,
+ * and offset. Copying width by height from (x, y) ignores that transform.
+ * Uploads are often stored with the placement width and a scale below 1
+ * (print-area fit, or a resize that keeps scale separate from width). The old
+ * crop then covers a wider strip of the band than the logo, so segment colours
+ * slide to the right and the tail runs off the texture (transparent, seen as black).
+ *
+ * Stage zoom is a view around the whole artboard. Object x/y are already artboard
+ * pixels, matching the band texture, so stage scale is not applied here. If the
+ * texture resolution ever differs from the artboard, texture pixels are mapped
+ * with texture.width / state.width.
+ *
+ * The result is in bitmap space (the same pixels renderKnockoutCanvas draws),
+ * not in on-canvas pixels. The node scale is applied later, once, at draw time.
+ */
 export function bandColourSourceForObject(
   state: DraftCanvasState,
-  obj: DraftCanvasObject,
+  obj: DraftCanvasObject & { offsetX?: number; offsetY?: number },
   width?: number,
   height?: number,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined' || !hasMultiColourBodyFill(state)) return null;
   const texture = paintBodyFillTexture(state);
   if (!texture) return null;
-  const w = Math.max(1, Math.round(width ?? obj.width ?? 1));
-  const h = Math.max(1, Math.round(height ?? obj.height ?? 1));
-  const sx = Math.round(obj.x || 0);
-  const sy = Math.round(obj.y || 0);
+  const geomW = Math.max(1, Number(width ?? obj.width) || 1);
+  const geomH = Math.max(1, Number(height ?? obj.height) || 1);
+  const outW = Math.max(1, Math.round(geomW));
+  const outH = Math.max(1, Math.round(geomH));
   const crop = document.createElement('canvas');
-  crop.width = w;
-  crop.height = h;
+  crop.width = outW;
+  crop.height = outH;
   const ctx = crop.getContext('2d');
   if (!ctx) return null;
-  ctx.drawImage(texture, sx, sy, w, h, 0, 0, w, h);
+  const scaleX = unitScale(obj.scaleX);
+  const scaleY = unitScale(obj.scaleY);
+  const rotation = Number(obj.rotation) || 0;
+  const offsetX = Number(obj.offsetX) || 0;
+  const offsetY = Number(obj.offsetY) || 0;
+  const artW = Math.max(Number(state.width) || texture.width, 1);
+  const artH = Math.max(Number(state.height) || texture.height, 1);
+  const texScaleX = texture.width / artW;
+  const texScaleY = texture.height / artH;
+  const axisAligned = scaleX === 1
+    && scaleY === 1
+    && rotation === 0
+    && offsetX === 0
+    && offsetY === 0
+    && Math.abs(texScaleX - 1) < 1e-6
+    && Math.abs(texScaleY - 1) < 1e-6;
+  if (axisAligned) {
+    ctx.drawImage(
+      texture,
+      Number(obj.x) || 0,
+      Number(obj.y) || 0,
+      geomW,
+      geomH,
+      0,
+      0,
+      outW,
+      outH,
+    );
+    return crop;
+  }
+  const tex = texture.getContext('2d');
+  if (!tex) return null;
+  const source = tex.getImageData(0, 0, texture.width, texture.height);
+  const output = ctx.createImageData(outW, outH);
+  const sample = { ...obj, width: geomW, height: geomH };
+  for (let py = 0; py < outH; py += 1) {
+    const localY = (py + 0.5) * (geomH / outH);
+    for (let px = 0; px < outW; px += 1) {
+      const localX = (px + 0.5) * (geomW / outW);
+      const art = objectPointToArtboard(sample, localX, localY);
+      const tx = Math.floor(art.x * texScaleX);
+      const ty = Math.floor(art.y * texScaleY);
+      if (tx < 0 || ty < 0 || tx >= source.width || ty >= source.height) continue;
+      const from = (ty * source.width + tx) * 4;
+      const to = (py * outW + px) * 4;
+      output.data[to] = source.data[from];
+      output.data[to + 1] = source.data[from + 1];
+      output.data[to + 2] = source.data[from + 2];
+      output.data[to + 3] = source.data[from + 3];
+    }
+  }
+  ctx.putImageData(output, 0, 0);
   return crop;
 }
 
@@ -1332,9 +1468,12 @@ export function bandSurfaceColourForObject(
   const height = Number(state.height) || 500;
   const rects = (state.objects || []).filter((item) => item.type === 'rect' && item.fill);
   if (obj && hasMultiColourBodyFill(state)) {
-    const cx = (obj.x || 0) + Math.max(1, obj.width || 1) / 2;
-    const cy = (obj.y || 0) + Math.max(1, obj.height || 1) / 2;
-    const sampled = sampleBodyFillAtPoint(state, cx, cy, '');
+    const center = objectPointToArtboard(
+      obj,
+      Math.max(1, obj.width || 1) / 2,
+      Math.max(1, obj.height || 1) / 2,
+    );
+    const sampled = sampleBodyFillAtPoint(state, center.x, center.y, '');
     if (sampled) return sampled;
   }
   if (obj) {
@@ -1569,10 +1708,34 @@ export function fitInside(
   };
 }
 
-export function shouldLockImageAspect(field: any, template?: any): boolean {
-  const binding = bindingForField(fieldBindingsFrom(template), field?.id);
-  if (typeof binding?.lockAspectRatio === 'boolean') return binding.lockAspectRatio;
-  if (typeof field?.aspectRatioLock === 'boolean') return field.aspectRatioLock;
+/**
+ * Explicit unlock lives on the template, not on variationField.aspectRatioLock.
+ * The API sends aspectRatioLock:false on fields that were never configured,
+ * which used to unlock every upload.
+ */
+function explicitImageAspectLock(field: any, template?: any): boolean | undefined {
+  const bindings = fieldBindingsFrom(template);
+  const own = bindingForField(bindings, field?.id);
+  if (typeof own?.lockAspectRatio === 'boolean') return own.lockAspectRatio;
+  const fieldId = Number(field?.id);
+  const targeted = bindings.find((item) => (
+    Number(item.targetFieldId) === fieldId
+    && typeof item.lockAspectRatio === 'boolean'
+  ));
+  if (targeted) return targeted.lockAspectRatio;
+  const templateLock = template?.customisationMap?.lockImageAspectRatio;
+  if (typeof templateLock === 'boolean') return templateLock;
+  return undefined;
+}
+
+export function shouldLockImageAspect(
+  field: any,
+  template?: any,
+  current?: boolean,
+): boolean {
+  const explicit = explicitImageAspectLock(field, template);
+  if (typeof explicit === 'boolean') return explicit;
+  if (typeof current === 'boolean') return current;
   return true;
 }
 
@@ -1991,7 +2154,11 @@ export function seedOrSyncCanvas(
       if (content.kind === 'image' && content.src) found.src = content.src;
       if (content.kind === 'rect' && content.fill) found.fill = content.fill;
       if (found.type === 'image') {
-        found.lockAspectRatio = shouldLockImageAspect(field, template);
+        found.lockAspectRatio = shouldLockImageAspect(
+          field,
+          template,
+          found.lockAspectRatio,
+        );
         if (fieldId != null) syncImageKnockoutFromSource(found, Number(fieldId));
       }
       if (found.type === 'rect') {
