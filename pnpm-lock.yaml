@@ -325,7 +325,7 @@ importers:
         version: 0.28.2
       jsdom:
         specifier: ^26.1.0
-        version: 26.1.0(canvas@3.1.0)(supports-color@8.1.1)
+        version: 26.1.0(canvas@3.2.3)(supports-color@8.1.1)
       react:
         specifier: 19.2.3
         version: 19.2.3
@@ -337,7 +337,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.10
-        version: 4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.1.0)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0))
+        version: 4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.2.3)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0))
 
   packages/image-editor:
     dependencies:
@@ -598,7 +598,7 @@ importers:
         version: 0.11.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       konva:
         specifier: ^10.3.2
-        version: 10.5.0(canvas@3.1.0)
+        version: 10.5.0(canvas@3.2.3)
       lodash:
         specifier: ^4.17.21
         version: 4.18.1
@@ -616,7 +616,7 @@ importers:
         version: 4.12.0(react@19.3.0)
       react-konva:
         specifier: ^19.2.5
-        version: 19.3.0(@types/react@19.3.0)(konva@10.5.0(canvas@3.1.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 19.3.0(@types/react@19.3.0)(konva@10.5.0(canvas@3.2.3))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       react-tooltip:
         specifier: ^5.23.0
         version: 5.30.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -664,8 +664,8 @@ importers:
         specifier: ^9.0.5
         version: 9.0.8
       canvas:
-        specifier: 3.1.0
-        version: 3.1.0
+        specifier: 3.2.3
+        version: 3.2.3
       compile-sass:
         specifier: ^2.0.0
         version: 2.0.0(express@4.22.3(supports-color@8.1.1))(sass@1.99.0)
@@ -683,7 +683,7 @@ importers:
         version: 13.4.16(eslint@8.47.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       jsdom:
         specifier: 26.1.0
-        version: 26.1.0(canvas@3.1.0)(supports-color@8.1.1)
+        version: 26.1.0(canvas@3.2.3)(supports-color@8.1.1)
       react:
         specifier: ^19.0.0
         version: 19.3.0
@@ -3526,8 +3526,8 @@ packages:
     resolution: {integrity: sha512-ItanGBMrmRV7Py2Z+Xhs7cT+FNt5K0vPL4p9EZ/UX/Mu7hFbkxSjKF2KVtPwX7UYWp7dRKnrTvReflgrItJbdw==}
     engines: {node: '>=6'}
 
-  canvas@3.1.0:
-    resolution: {integrity: sha512-tTj3CqqukVJ9NgSahykNwtGda7V33VLObwrHfzT0vqJXu7J4d4C/7kQQW3fOEGDfZZoILPut5H00gOjyttPGyg==}
+  canvas@3.2.3:
+    resolution: {integrity: sha512-PzE5nJZPz72YUAfo8oTp0u3fqqY7IzlTubneAihqDYAUcBk7ryeCmBbdJBEdaH0bptSOe2VT2Zwcb3UaFyaSWw==}
     engines: {node: ^18.12.0 || >= 20.9.0}
 
   chai@5.3.3:
@@ -9685,7 +9685,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.2.0
       tinyrainbow: 3.1.1
-      vitest: 4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.1.0)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0))
+      vitest: 4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.2.3)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0))
 
   '@vitest/expect@2.1.9':
     dependencies:
@@ -10235,7 +10235,7 @@ snapshots:
       - supports-color
     optional: true
 
-  canvas@3.1.0:
+  canvas@3.2.3:
     dependencies:
       node-addon-api: 7.1.1
       prebuild-install: 7.1.3
@@ -10953,7 +10953,7 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@6.21.0(eslint@8.47.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint-import-resolver-typescript@3.10.1)(eslint@8.47.0(supports-color@8.1.1))(supports-color@8.1.1)
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@6.21.0(eslint@8.47.0(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.1.6))(eslint-import-resolver-typescript@3.10.1)(eslint@8.47.0(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -12788,7 +12788,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  jsdom@26.1.0(canvas@3.1.0)(supports-color@8.1.1):
+  jsdom@26.1.0(canvas@3.2.3)(supports-color@8.1.1):
     dependencies:
       cssstyle: 4.6.0
       data-urls: 5.0.0
@@ -12811,7 +12811,7 @@ snapshots:
       ws: 8.21.3
       xml-name-validator: 5.0.0
     optionalDependencies:
-      canvas: 3.1.0
+      canvas: 3.2.3
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -12854,9 +12854,9 @@ snapshots:
 
   kleur@3.0.3: {}
 
-  konva@10.5.0(canvas@3.1.0):
+  konva@10.5.0(canvas@3.2.3):
     optionalDependencies:
-      canvas: 3.1.0
+      canvas: 3.2.3
 
   language-subtag-registry@0.3.23: {}
 
@@ -13558,11 +13558,11 @@ snapshots:
 
   react-is@18.3.1: {}
 
-  react-konva@19.3.0(@types/react@19.3.0)(konva@10.5.0(canvas@3.1.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
+  react-konva@19.3.0(@types/react@19.3.0)(konva@10.5.0(canvas@3.2.3))(react-dom@19.3.0(react@19.3.0))(react@19.3.0):
     dependencies:
       '@types/react-reconciler': 0.33.0(@types/react@19.3.0)
       its-fine: 2.0.0(@types/react@19.3.0)(react@19.3.0)
-      konva: 10.5.0(canvas@3.1.0)
+      konva: 10.5.0(canvas@3.2.3)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
       react-reconciler: 0.34.0(react@19.3.0)
@@ -14686,7 +14686,7 @@ snapshots:
       - supports-color
       - terser
 
-  vitest@4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.1.0)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0)):
+  vitest@4.1.11(@types/node@20.19.43)(@vitest/coverage-v8@4.1.11)(jsdom@26.1.0(canvas@3.2.3)(supports-color@8.1.1))(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0)):
     dependencies:
       '@vitest/expect': 4.1.11
       '@vitest/mocker': 4.1.11(vite@8.3.0(@types/node@20.19.43)(esbuild@0.28.2)(sass@1.99.0))
@@ -14711,7 +14711,7 @@ snapshots:
     optionalDependencies:
       '@types/node': 20.19.43
       '@vitest/coverage-v8': 4.1.11(vitest@4.1.11)
-      jsdom: 26.1.0(canvas@3.1.0)(supports-color@8.1.1)
+      jsdom: 26.1.0(canvas@3.2.3)(supports-color@8.1.1)
     transitivePeerDependencies:
       - msw
 
