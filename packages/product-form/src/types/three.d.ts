@@ -9,6 +9,7 @@ declare module "three" {
   export const Box3: any;
   export const Vector3: any;
   export const SRGBColorSpace: string;
+  export const NoColorSpace: string;
   export const RepeatWrapping: number;
 }
 

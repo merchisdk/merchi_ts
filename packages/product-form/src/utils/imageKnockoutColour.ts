@@ -20,6 +20,7 @@ export interface ColourKnockoutMaskOptions {
   paletteTolerance?: number;
   minAreaShare?: number;
   groundEnclosure?: number;
+  keepImageColours?: boolean;
 }
 
 interface ColourCluster {
@@ -72,11 +73,13 @@ export function imageUsesAlphaChannel(source: KnockoutMaskSource): boolean {
 export function buildKnockoutMaskAlphasLegacy(
   source: KnockoutMaskSource,
   whiteThreshold = DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
+  options?: Pick<ColourKnockoutMaskOptions, 'keepImageColours'>,
 ): Uint8ClampedArray {
   const { data, width, height } = source;
   const mask = new Uint8ClampedArray(width * height);
   const usesAlpha = imageUsesAlphaChannel(source);
   const threshold = Math.min(255, Math.max(0, Math.round(whiteThreshold)));
+  const keepImageColours = Boolean(options?.keepImageColours);
   for (let offset = 0, pixel = 0; offset < data.length; offset += 4, pixel += 1) {
     const red = data[offset];
     const green = data[offset + 1];
@@ -87,10 +90,12 @@ export function buildKnockoutMaskAlphasLegacy(
         mask[pixel] = 0;
         continue;
       }
-      const minChannel = Math.min(red, green, blue);
-      if (minChannel >= threshold) {
-        mask[pixel] = 0;
-        continue;
+      if (!keepImageColours) {
+        const minChannel = Math.min(red, green, blue);
+        if (minChannel >= threshold) {
+          mask[pixel] = 0;
+          continue;
+        }
       }
       mask[pixel] = Math.min(255, Math.round((alpha / 255) * 255));
       continue;
@@ -421,6 +426,7 @@ interface ColourKnockoutAnalysis {
   presence: Uint8ClampedArray;
   covF: Float32Array;
   ground: number;
+  usesAlpha: boolean;
   mode: 'legacy' | 'ground-islands-outline' | 'outline';
 }
 
@@ -432,10 +438,19 @@ function analyseColourKnockout(
   const threshold = Math.min(255, Math.max(0, Math.round(whiteThreshold)));
   const { width: w, height: h, data } = source;
   const usesAlpha = imageUsesAlphaChannel(source);
-  const legacyCover = buildKnockoutMaskAlphasLegacy(source, whiteThreshold);
+  const legacyCover = buildKnockoutMaskAlphasLegacy(source, whiteThreshold, options);
   const presence = buildPresence(data, w, h, usesAlpha, threshold);
   const { clusters } = extractPalette(data, w, h, presence, options || {});
-  if (clusters.length < 2 || clusters.length >= 5) return null;
+  // One opaque ink colour has no second cluster, but it still needs normalized
+  // coverage. Alpha art keeps the legacy fallback so keepImageColours can
+  // retain white pixels.
+  if (
+    clusters.length === 0
+    || clusters.length >= 5
+    || (clusters.length === 1 && usesAlpha)
+  ) {
+    return null;
+  }
 
   const { mem, label } = memberships(data, w, h, presence, clusters);
   const cover = new Uint8ClampedArray(w * h);
@@ -468,7 +483,7 @@ function analyseColourKnockout(
     : 'outline';
 
   return {
-    w, h, clusters, label, mem, cover, presence, covF, ground, mode,
+    w, h, clusters, label, mem, cover, presence, covF, ground, mode, usesAlpha,
   };
 }
 
@@ -479,7 +494,7 @@ export function buildColourAwareKnockoutMaskAlphas(
   const analysis = analyseColourKnockout(source, options);
   if (!analysis) return null;
   const { w, h, ground, mem, label, covF, cover, mode } = analysis;
-  const legacy = buildKnockoutMaskAlphasLegacy(source, options?.whiteThreshold);
+  const legacy = buildKnockoutMaskAlphasLegacy(source, options?.whiteThreshold, options);
   const composite = new Uint8ClampedArray(w * h);
 
   if (mode === 'ground-islands-outline' && ground >= 0) {
@@ -499,7 +514,13 @@ export function buildColourAwareKnockoutMaskAlphas(
     return composite;
   }
 
-  composite.set(legacy);
+  // Legacy coverage is `255 - luminance`. A solid #cc0000 interior is then
+  // ~194, below the deboss face-restore threshold, so the rim multiply leaks
+  // across the face and the export stays translucent. One ink cluster is
+  // already normalized so that colour is opaque (255) and only lighter edge
+  // blends stay partial.
+  const singleOpaqueInk = analysis.clusters.length === 1 && !analysis.usesAlpha;
+  composite.set(singleOpaqueInk ? analysis.cover : legacy);
   const gr = buildIslandGrooveAlphas({ ...analysis, ground: -1 });
   for (let p = 0; p < w * h; p += 1) {
     if (gr[p] > 0) composite[p] = Math.max(composite[p], clampByte(gr[p] * 200));
@@ -534,5 +555,5 @@ export function buildKnockoutMaskAlphas(
     });
     if (colourMask) return colourMask;
   }
-  return buildKnockoutMaskAlphasLegacy(source, whiteThreshold);
+  return buildKnockoutMaskAlphasLegacy(source, whiteThreshold, options);
 }

@@ -2,6 +2,7 @@ import type { DraftCanvasState } from './types';
 import {
   bodyFillModeForSurface,
   bodyFillRenderPlan,
+  multiColourBodyFillStateForPrint,
   parseBodyFillMode,
 } from './previewBandFill';
 
@@ -141,4 +142,47 @@ test('outside_pattern mode uses texture when outside is segmented', () => {
     activeState,
   );
   expect(plan.kind).toBe('texture');
+});
+
+test('multiColourBodyFillStateForPrint borrows outside swirl for inside print', () => {
+  const outsideSwirl: DraftCanvasState = {
+    width: 800,
+    height: 200,
+    objects: [{
+      id: 'sw',
+      type: 'rect',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 200,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      fill: '#aabbcc',
+      fillStyle: 'swirl',
+      fills: ['#ffee00', '#2244cc', '#22aa44'],
+    }],
+  };
+  expect(
+    multiColourBodyFillStateForPrint(
+      'Print_inside',
+      surfaces,
+      templates,
+      templates,
+      { 10: outsideSwirl, 11: insideSolid },
+      11,
+      insideSolid,
+    ),
+  ).toBe(outsideSwirl);
+  expect(
+    multiColourBodyFillStateForPrint(
+      'Print_outside',
+      surfaces,
+      templates,
+      templates,
+      { 10: outsideSwirl, 11: insideSolid },
+      10,
+      outsideSwirl,
+    ),
+  ).toBe(outsideSwirl);
 });
