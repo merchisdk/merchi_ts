@@ -41,7 +41,12 @@ export interface PrintTextureDrawOptions {
   bodyFillState?: DraftCanvasState | null;
   template?: any;
   hooks?: PrintTextureHooks;
+  /** Source pixels per destination pixel. Widens baked rims so they survive the texture scale. */
+  reliefDetailScale?: number;
 }
+
+/** Pixel budget for one print texture. 4096 on the long edge of a tall artboard is scaled down. */
+export const PRINT_TEXTURE_MAX_PIXELS = 4096 * 1024;
 
 export interface PrintDrawContext {
   save(): void;
@@ -99,17 +104,26 @@ export function printAreaFrame(template: any, regionIndex = 0): PrintFrame {
   return { x: 0, y: 0, width, height };
 }
 
-export function textureSize(area: PrintFrame, maxEdge = 1024): {
+export function textureSize(
+  area: PrintFrame,
+  maxEdge = 1024,
+  maxPixels = PRINT_TEXTURE_MAX_PIXELS,
+): {
   width: number;
   height: number;
 } {
-  const width = Math.max(1, area.width);
-  const height = Math.max(1, area.height);
-  const scale = Math.min(1, maxEdge / Math.max(width, height));
-  return {
-    width: Math.max(2, Math.round(width * scale)),
-    height: Math.max(2, Math.round(height * scale)),
-  };
+  const srcWidth = Math.max(1, area.width);
+  const srcHeight = Math.max(1, area.height);
+  const scale = Math.min(1, maxEdge / Math.max(srcWidth, srcHeight));
+  let width = Math.max(2, Math.round(srcWidth * scale));
+  let height = Math.max(2, Math.round(srcHeight * scale));
+  const pixels = width * height;
+  if (pixels > maxPixels) {
+    const shrink = Math.sqrt(maxPixels / pixels);
+    width = Math.max(2, Math.round(width * shrink));
+    height = Math.max(2, Math.round(height * shrink));
+  }
+  return { width, height };
 }
 
 function drawBandFillPattern(
@@ -207,8 +221,21 @@ export function drawPrintTexture(
   ctx.scale(destWidth / Math.max(area.width, 1), destHeight / Math.max(area.height, 1));
   ctx.translate(-area.x, -area.y);
   const referenceHeight = Number(state?.height) || area.height;
+  const reliefDetailScale = options?.reliefDetailScale ?? Math.max(
+    area.width / Math.max(destWidth, 1),
+    area.height / Math.max(destHeight, 1),
+  );
   for (const obj of printObjects(state)) {
-    drawObject(ctx, obj, images, state, options?.template, referenceHeight, hooks);
+    drawObject(
+      ctx,
+      obj,
+      images,
+      state,
+      options?.template,
+      referenceHeight,
+      hooks,
+      reliefDetailScale,
+    );
   }
   ctx.restore();
 }
@@ -221,6 +248,7 @@ function drawObject(
   template?: any,
   referenceHeight = DEFAULT_ARTBOARD.height,
   hooks?: PrintTextureHooks,
+  reliefDetailScale = 1,
 ): void {
   const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
   const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
@@ -235,10 +263,11 @@ function drawObject(
       relief: options.relief,
     });
     if (engraved && !hooks?.legacy193TextEngrave) {
+      const band = state ? debossOptionsForObject(state, obj, template) : undefined;
       const raster = rasterText(
         { ...obj, engravedDepth: true, knockoutRelief: options.relief },
         referenceHeight,
-        state ? debossOptionsForObject(state, obj, template) : undefined,
+        band ? { ...band, detailScale: reliefDetailScale } : undefined,
         engravedReliefForObject(obj, template),
       );
       if (raster) {
@@ -283,6 +312,7 @@ function drawObject(
         obj.fill || '#111111',
         state ? knockoutOptionsForRender(state, obj, template) : knockoutOptionsFromObject(obj, template),
         referenceHeight,
+        reliefDetailScale,
       );
       if (knockout) {
         ctx.drawImage(knockout, 0, 0, obj.width || 0, obj.height || 0);

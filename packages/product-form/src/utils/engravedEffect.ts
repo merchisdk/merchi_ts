@@ -18,6 +18,18 @@ export interface DebossOptions {
   darkenFactor?: number;
   /** Multiplier on band RGB for emboss, e.g. 1.1 for ~10% lighter. */
   lightenFactor?: number;
+  /** Skip the recess darken so keepImageColours logos stay exact. */
+  preserveSourceColours?: boolean;
+  /** Bevel rim width in pixels at a 600px reference. */
+  rimWidth?: number;
+  /** Inner-wall shadow strength. */
+  rimShadow?: number;
+  /** Lit wall and outer lip strength. */
+  rimHighlight?: number;
+  /** Multiplier on baked bevel lighting. */
+  bevelStrength?: number;
+  /** Source pixels per texture pixel, so the baked rim survives downscaling. */
+  detailScale?: number;
 }
 
 export type EngravedBandOptions = DebossOptions & {
@@ -26,6 +38,63 @@ export type EngravedBandOptions = DebossOptions & {
 };
 
 const DEBOSS_SUPERSAMPLE = 3;
+
+/** Rim width in pixels at a 600px reference. Scaled with the artwork. */
+export const DEFAULT_BEVEL_RIM_WIDTH = 12;
+
+/** Inner-wall shadow strength for the baked bevel. */
+export const DEFAULT_BEVEL_RIM_SHADOW = 0.7;
+
+/** Lit inner wall and outer lip strength. */
+export const DEFAULT_BEVEL_RIM_HIGHLIGHT = 0.92;
+
+/** Overall baked-bevel multiplier. */
+export const DEFAULT_BEVEL_STRENGTH = 1;
+
+const DEBOSS_FACE_RESTORE_ALPHA = 232;
+
+/** Pixels inside the knockout mask that keep rim shading (mask alpha below face restore). */
+export function countDebossRimPixels(mask: ImageData): number {
+  const data = mask.data;
+  let count = 0;
+  for (let offset = 3; offset < data.length; offset += 4) {
+    const alpha = data[offset];
+    if (alpha >= 8 && alpha < DEBOSS_FACE_RESTORE_ALPHA) count += 1;
+  }
+  return count;
+}
+
+/** Inset rim width in px at the 600px band reference (scaled per render size). */
+export function debossInsetRimWidthPx(referenceSize: number): number {
+  const ref = Math.max(24, referenceSize);
+  return Math.max(1.5, (3 * ref) / 600);
+}
+
+export function bevelRimWidthPx(referenceSize: number, rimWidth = DEFAULT_BEVEL_RIM_WIDTH): number {
+  const ref = Math.max(24, referenceSize);
+  return Math.max(2, (rimWidth * ref) / 600);
+}
+
+/**
+ * Rim width in source pixels.
+ * A wide text box is mostly empty, so the bevel follows the shorter side and
+ * stays a few pixels at 1:1. detailScale widens it when a 3D texture will shrink
+ * the artwork, otherwise a 76px stroke is painted entirely in rim colour.
+ */
+export function resolveBevelRimPx(
+  width: number,
+  height: number,
+  rimWidth?: number,
+  detailScale = 1,
+): number {
+  const shortSide = Math.max(1, Math.min(width, height));
+  const longSide = Math.max(width, height, 1);
+  const reference = Math.min(longSide, Math.max(shortSide * 2.2, 160));
+  const requested = bevelRimWidthPx(reference, rimWidth ?? DEFAULT_BEVEL_RIM_WIDTH);
+  const scale = Math.max(1, detailScale);
+  const cap = Math.max(3, Math.min(5.5, shortSide * 0.07));
+  return Math.max(2, Math.min(requested, cap) * scale);
+}
 
 /** Share of the distinct fill colour in the deboss recess when it differs from the band. */
 export const DEFAULT_DEBOSS_INSIDE_BLEND = 0.88;
@@ -143,6 +212,32 @@ function clampByte(value: number): number {
   return Math.min(255, Math.max(0, Math.round(value)));
 }
 
+/** Keep the hard glyph opaque. Smoothing only feathers the fringe, it does not shrink the face. */
+function liftCoverageAlpha(
+  face: ImageData,
+  mask: CanvasImageSource,
+  width: number,
+  height: number,
+): ImageData {
+  const maskCtx = (mask as HTMLCanvasElement).getContext?.('2d');
+  if (!maskCtx) return face;
+  const maskData = maskCtx.getImageData(0, 0, width, height).data;
+  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
+    const coverage = Math.max(maskData[offset], maskData[offset + 3]);
+    if (coverage > face.data[offset + 3]) face.data[offset + 3] = coverage;
+  }
+  return face;
+}
+
+function scaleRgbChannels(data: Uint8ClampedArray, factor: number): void {
+  for (let offset = 0; offset < data.length; offset += 4) {
+    if (data[offset + 3] < 4) continue;
+    data[offset] = clampByte(data[offset] * factor);
+    data[offset + 1] = clampByte(data[offset + 1] * factor);
+    data[offset + 2] = clampByte(data[offset + 2] * factor);
+  }
+}
+
 export function parseCssHexColour(fill: string): { r: number; g: number; b: number } | null {
   const match = String(fill || '').trim().match(/^#([0-9a-f]{6})$/i);
   if (!match) return null;
@@ -192,6 +287,12 @@ export function engravedSurfaceForRelief(
     insideBlend: band.insideBlend,
     darkenFactor: band.darkenFactor,
     lightenFactor: band.lightenFactor,
+    preserveSourceColours: band.preserveSourceColours,
+    rimWidth: band.rimWidth,
+    rimShadow: band.rimShadow,
+    rimHighlight: band.rimHighlight,
+    bevelStrength: band.bevelStrength,
+    detailScale: band.detailScale,
   };
   return relief === 'emboss' ? embossSurfaceOptions(base) : base;
 }
@@ -246,160 +347,186 @@ export function edgeStrip(
   return overlay;
 }
 
-function innerOverlay(
-  mask: CanvasImageSource,
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function finiteOr(value: number | undefined, fallback: number): number {
+  return Number.isFinite(Number(value)) ? Number(value) : fallback;
+}
+
+/** Separable box blur. Radius below 1 returns the same buffer. */
+function boxBlurFloat(
+  src: Float32Array,
   width: number,
   height: number,
-  offsetX: number,
-  offsetY: number,
-  blur: number,
-  colour: string,
-): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const overlay = document.createElement('canvas');
-  overlay.width = width;
-  overlay.height = height;
-  const ctx = overlay.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = colour;
-  if (blur > 0) ctx.filter = `blur(${blur}px)`;
-  ctx.fillRect(0, 0, width, height);
-  ctx.filter = 'none';
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, offsetX, offsetY, width, height);
-  ctx.globalCompositeOperation = 'source-over';
-  return overlay;
-}
-
-function darkestRecessFloorLum(recessRgb: { r: number; g: number; b: number }): number {
-  return pixelLuminance(recessRgb.r, recessRgb.g, recessRgb.b) * 0.82;
-}
-
-const DEBOSS_FACE_RESTORE_ALPHA = 232;
-
-/** Pixels inside the knockout mask that keep rim shading (mask alpha below face restore). */
-export function countDebossRimPixels(mask: ImageData): number {
-  const data = mask.data;
-  let count = 0;
-  for (let offset = 3; offset < data.length; offset += 4) {
-    const alpha = data[offset];
-    if (alpha >= 8 && alpha < DEBOSS_FACE_RESTORE_ALPHA) count += 1;
+  radius: number,
+): Float32Array {
+  const r = Math.max(0, Math.round(radius));
+  if (r < 1) return src;
+  const tmp = new Float32Array(src.length);
+  const dst = new Float32Array(src.length);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      let sum = 0;
+      let count = 0;
+      const x0 = Math.max(0, x - r);
+      const x1 = Math.min(width - 1, x + r);
+      for (let xx = x0; xx <= x1; xx += 1) {
+        sum += src[row + xx];
+        count += 1;
+      }
+      tmp[row + x] = sum / count;
+    }
   }
-  return count;
-}
-
-/** Inset rim width in px at the 600px band reference (scaled per render size). */
-export function debossInsetRimWidthPx(referenceSize: number): number {
-  const ref = Math.max(24, referenceSize);
-  return Math.max(1.5, (3 * ref) / 600);
-}
-
-function scaleRgbChannels(data: Uint8ClampedArray, factor: number): void {
-  for (let offset = 0; offset < data.length; offset += 4) {
-    if (data[offset + 3] < 4) continue;
-    data[offset] = clampByte(data[offset] * factor);
-    data[offset + 1] = clampByte(data[offset + 1] * factor);
-    data[offset + 2] = clampByte(data[offset + 2] * factor);
+  for (let x = 0; x < width; x += 1) {
+    for (let y = 0; y < height; y += 1) {
+      let sum = 0;
+      let count = 0;
+      const y0 = Math.max(0, y - r);
+      const y1 = Math.min(height - 1, y + r);
+      for (let yy = y0; yy <= y1; yy += 1) {
+        sum += tmp[yy * width + x];
+        count += 1;
+      }
+      dst[y * width + x] = sum / count;
+    }
   }
+  return dst;
 }
 
-/** Rim passes can zero work alpha via multiply; restore opaque alpha from the knockout mask. */
-function repairDebossWorkAlpha(
-  wctx: CanvasRenderingContext2D,
-  mask: CanvasImageSource,
+function sampleFloat(
+  buf: Float32Array,
   width: number,
   height: number,
-): void {
-  const maskCanvas = mask as HTMLCanvasElement;
-  const maskCtx = maskCanvas.getContext?.('2d');
-  if (!maskCtx) return;
-  const maskData = maskCtx.getImageData(0, 0, width, height).data;
-  const workData = wctx.getImageData(0, 0, width, height);
-  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const maskAlpha = maskData[offset + 3];
-    if (maskAlpha < 4) continue;
-    const workAlpha = workData.data[offset + 3];
-    if (workAlpha >= maskAlpha - 2) continue;
-    workData.data[offset + 3] = maskAlpha;
-  }
-  wctx.putImageData(workData, 0, 0);
-}
-
-/** Keep recessed face pixels before edge shading; rims keep multiply/highlight. */
-function restoreDebossFaceInterior(
-  wctx: CanvasRenderingContext2D,
-  faceSnapshot: ImageData,
-  mask: CanvasImageSource,
-  width: number,
-  height: number,
-): void {
-  const maskCanvas = mask as HTMLCanvasElement;
-  const maskCtx = maskCanvas.getContext?.('2d');
-  if (!maskCtx) return;
-  const maskData = maskCtx.getImageData(0, 0, width, height).data;
-  const workData = wctx.getImageData(0, 0, width, height);
-  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const alpha = maskData[offset + 3];
-    if (alpha < DEBOSS_FACE_RESTORE_ALPHA) continue;
-    workData.data[offset] = faceSnapshot.data[offset];
-    workData.data[offset + 1] = faceSnapshot.data[offset + 1];
-    workData.data[offset + 2] = faceSnapshot.data[offset + 2];
-    workData.data[offset + 3] = faceSnapshot.data[offset + 3];
-  }
-  wctx.putImageData(workData, 0, 0);
+  x: number,
+  y: number,
+): number {
+  const cx = Math.min(width - 1, Math.max(0, Math.round(x)));
+  const cy = Math.min(height - 1, Math.max(0, Math.round(y)));
+  return buf[cy * width + cx];
 }
 
 /**
- * Write straight-alpha deboss layer: interior rgb from work buffer, alpha from mask.
- * Clamp so edge pixels never read darker than the recess floor when composited on the band.
+ * Bake deboss/emboss lighting into the colour texture.
+ * Face interiors stay the picked ink (or the exact logo when preserveSourceColours).
+ * Shadow and highlight also land on the band just outside the glyph, so black text
+ * and multi-colour stripes still show a recess. Light comes from the top-left;
+ * emboss flips which wall is lit.
  */
-function exportDebossLayer(
+function commitBakedBevel(
   ctx: CanvasRenderingContext2D,
-  workCtx: CanvasRenderingContext2D,
-  mask: CanvasImageSource,
+  face: ImageData,
   width: number,
   height: number,
-  bandRgb: { r: number; g: number; b: number },
-  recessRgb: { r: number; g: number; b: number },
+  relief: 'deboss' | 'emboss',
+  options: DebossOptions,
 ): void {
-  const maskCanvas = mask as HTMLCanvasElement;
-  const maskCtx = maskCanvas.getContext?.('2d');
-  if (!maskCtx) return;
-  const maskData = maskCtx.getImageData(0, 0, width, height).data;
-  const workData = workCtx.getImageData(0, 0, width, height);
-  const floorLum = darkestRecessFloorLum(recessRgb);
-  const bandLum = pixelLuminance(bandRgb.r, bandRgb.g, bandRgb.b);
-  ctx.clearRect(0, 0, width, height);
+  const strength = Math.max(0, finiteOr(options.bevelStrength, DEFAULT_BEVEL_STRENGTH));
+  const rimShadow = Math.max(0, finiteOr(options.rimShadow, DEFAULT_BEVEL_RIM_SHADOW));
+  const rimHighlight = Math.max(0, finiteOr(options.rimHighlight, DEFAULT_BEVEL_RIM_HIGHLIGHT));
+  const rim = resolveBevelRimPx(width, height, options.rimWidth, options.detailScale ?? 1);
+  const alpha = new Float32Array(width * height);
+  for (let pixel = 0; pixel < alpha.length; pixel += 1) {
+    alpha[pixel] = face.data[pixel * 4 + 3];
+  }
+  const blurRadius = Math.max(1, rim * 0.72);
+  const soft = boxBlurFloat(
+    boxBlurFloat(alpha, width, height, blurRadius),
+    width,
+    height,
+    Math.max(1, blurRadius * 0.55),
+  );
   const out = ctx.createImageData(width, height);
-  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const alpha = maskData[offset + 3];
-    const t = alpha / 255;
-    if (t < 0.008 || workData.data[offset + 3] < 4) {
-      continue;
+  const emboss = relief === 'emboss';
+  const aoGain = emboss ? 0.9 : 0.72;
+  // Gradient points into the glyph. Light comes from the top-left, so a
+  // positive facing value is the bottom-right side of the shape.
+  const lightX = -0.70710678;
+  const lightY = -0.70710678;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const pixel = y * width + x;
+      const offset = pixel * 4;
+      const coverage = alpha[pixel] / 255;
+      const gx = sampleFloat(soft, width, height, x + 1, y)
+        - sampleFloat(soft, width, height, x - 1, y);
+      const gy = sampleFloat(soft, width, height, x, y + 1)
+        - sampleFloat(soft, width, height, x, y - 1);
+      const mag = Math.hypot(gx, gy);
+      const edge = clamp01(mag / 36);
+      const facing = mag > 0.5 ? (gx * lightX + gy * lightY) / mag : 0;
+      const litSide = clamp01(emboss ? -facing : facing);
+      const shadeSide = clamp01(emboss ? facing : -facing);
+
+      if (strength <= 0 || coverage > 0.08) {
+        let r = face.data[offset];
+        let g = face.data[offset + 1];
+        let b = face.data[offset + 2];
+        if (strength > 0 && coverage > 0.08 && edge > 0.02) {
+          // Mild darkening only. A deep multiply becomes the darkest pixel
+          // and then depends on glyph shape, so text and logo recesses stop
+          // matching. On black ink the lit wall is what reads as depth.
+          const shadowMix = Math.min(
+            0.1 * strength,
+            shadeSide * edge * rimShadow * strength * 0.24,
+          );
+          const lightMix = Math.min(
+            0.55 * strength,
+            litSide * edge * rimHighlight * strength,
+          );
+          if (shadowMix > 0.004) {
+            const keep = 1 - shadowMix;
+            r *= keep;
+            g *= keep;
+            b *= keep;
+          }
+          if (lightMix > 0.004) {
+            r += (255 - r) * lightMix;
+            g += (255 - g) * lightMix;
+            b += (255 - b) * lightMix;
+          }
+        }
+        out.data[offset] = clampByte(r);
+        out.data[offset + 1] = clampByte(g);
+        out.data[offset + 2] = clampByte(b);
+        out.data[offset + 3] = face.data[offset + 3];
+        continue;
+      }
+
+      if (edge < 0.04) continue;
+      const outerLit = clamp01(-facing);
+      const outerShade = clamp01(facing);
+      const lipAmt = Math.min(
+        0.48,
+        outerLit * edge * rimHighlight * strength * (emboss ? 0.38 : 0.92),
+      );
+      // Dark enough to read on a saturated red band (~60 lum). Stay near the
+      // 0.82 recess darken so tone-on-tone text and logos still match.
+      const aoAmt = Math.min(
+        0.26,
+        edge * (0.4 + 0.9 * outerShade) * aoGain * Math.min(strength, 1.2),
+      );
+      const keep = (1 - aoAmt) * (1 - lipAmt);
+      const overlayAlpha = 1 - keep;
+      if (overlayAlpha < 0.025) continue;
+      const src = clampByte((255 * lipAmt) / overlayAlpha);
+      out.data[offset] = src;
+      out.data[offset + 1] = src;
+      out.data[offset + 2] = src;
+      out.data[offset + 3] = clampByte(overlayAlpha * 255);
     }
-    let r = workData.data[offset];
-    let g = workData.data[offset + 1];
-    let b = workData.data[offset + 2];
-    let lum = pixelLuminance(r, g, b);
-    const compMinLum = floorLum * t + bandLum * (1 - t);
-    const minLum = Math.min(floorLum - 6, compMinLum);
-    if (lum < minLum && lum > 0) {
-      const scale = minLum / lum;
-      r = Math.min(255, Math.round(r * scale));
-      g = Math.min(255, Math.round(g * scale));
-      b = Math.min(255, Math.round(b * scale));
-    }
-    out.data[offset] = r;
-    out.data[offset + 1] = g;
-    out.data[offset + 2] = b;
-    out.data[offset + 3] = Math.round(255 * Math.min(1, t));
   }
   ctx.putImageData(out, 0, 0);
 }
 
 /**
  * Recess into the band surface (light from top-left).
- * Inner shadow on top/left inside edges; thin highlight on bottom/right inside edges.
+ * Inner shadow on the top-left wall, light on the bottom-right wall,
+ * plus a lip highlight and ambient occlusion on the band outside the glyph.
  */
 export function applyDebossFromMask(
   ctx: CanvasRenderingContext2D,
@@ -407,15 +534,11 @@ export function applyDebossFromMask(
   width: number,
   height: number,
   deboss: DebossOptions,
-  metrics: EngravedMetrics,
+  _metrics: EngravedMetrics,
   colourSource?: CanvasImageSource,
 ): void {
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
-  const lum = bandLuminance(deboss.bandColour);
-  const shade = debossShadingForBand(lum);
   const recess = recessColour(deboss);
-  const recessRgb = parseCssHexColour(recess) || { r: 40, g: 40, b: 40 };
-  const bandRgb = parseCssHexColour(deboss.bandColour) || recessRgb;
 
   const work = typeof document !== 'undefined'
     ? document.createElement('canvas')
@@ -426,7 +549,6 @@ export function applyDebossFromMask(
   const wctx = work.getContext('2d');
   if (!wctx) return;
 
-  // Band-colour substrate so multiply/shadow never composites against transparent black.
   wctx.fillStyle = deboss.bandColour;
   wctx.fillRect(0, 0, width, height);
   if (colourSource) {
@@ -434,10 +556,12 @@ export function applyDebossFromMask(
     wctx.globalCompositeOperation = 'destination-in';
     wctx.drawImage(smoothMask, 0, 0, width, height);
     wctx.globalCompositeOperation = 'source-over';
-    const bandDarken = deboss.darkenFactor ?? 0.82;
-    const bandPixels = wctx.getImageData(0, 0, width, height);
-    scaleRgbChannels(bandPixels.data, bandDarken);
-    wctx.putImageData(bandPixels, 0, 0);
+    if (!deboss.preserveSourceColours) {
+      const bandDarken = deboss.darkenFactor ?? 0.82;
+      const bandPixels = wctx.getImageData(0, 0, width, height);
+      scaleRgbChannels(bandPixels.data, bandDarken);
+      wctx.putImageData(bandPixels, 0, 0);
+    }
   } else {
     wctx.fillStyle = recess;
     wctx.fillRect(0, 0, width, height);
@@ -446,49 +570,14 @@ export function applyDebossFromMask(
     wctx.globalCompositeOperation = 'source-over';
   }
 
-  const faceSnapshot = wctx.getImageData(0, 0, width, height);
-
-  const rimW = debossInsetRimWidthPx(Math.max(width, height));
-  const rimBlur = Math.max(0.6, metrics.blur * 0.22);
-  const darken = deboss.darkenFactor ?? 0.82;
-  const lighten = deboss.lightenFactor ?? 1.1;
-  const rimShadow = shadeCssColour(deboss.bandColour, darken - 1);
-  const rimHighlight = shadeCssColour(deboss.bandColour, lighten - 1);
-
-  const paintRim = (
-    dx: number,
-    dy: number,
-    fill: string,
-    composite: GlobalCompositeOperation,
-    alpha: number,
-  ) => {
-    const strip = edgeStrip(smoothMask, width, height, dx, dy, fill, rimBlur);
-    if (!strip) return;
-    wctx.save();
-    wctx.globalCompositeOperation = composite;
-    wctx.globalAlpha = alpha;
-    wctx.drawImage(strip, 0, 0, width, height);
-    wctx.restore();
-  };
-
-  const rimShadowAlpha = metrics.shadowOpacity * shade.shadowOpacityScale;
-  const rimHighlightAlpha = metrics.highlightOpacity * shade.highlightOpacityScale;
-  paintRim(rimW, 0, rimShadow, 'multiply', rimShadowAlpha);
-  paintRim(0, rimW, rimShadow, 'multiply', rimShadowAlpha);
-  paintRim(-rimW, 0, rimHighlight, 'source-atop', rimHighlightAlpha);
-  paintRim(0, -rimW, rimHighlight, 'source-atop', rimHighlightAlpha);
-
-  const coverageMask = mask;
-  restoreDebossFaceInterior(wctx, faceSnapshot, coverageMask, width, height);
-
-  wctx.globalAlpha = 1;
-  wctx.globalCompositeOperation = 'destination-in';
-  wctx.drawImage(smoothMask, 0, 0, width, height);
-  wctx.globalCompositeOperation = 'source-over';
-
-  repairDebossWorkAlpha(wctx, coverageMask, width, height);
-
-  exportDebossLayer(ctx, wctx, coverageMask, width, height, bandRgb, recessRgb);
+  commitBakedBevel(
+    ctx,
+    liftCoverageAlpha(wctx.getImageData(0, 0, width, height), mask, width, height),
+    width,
+    height,
+    'deboss',
+    deboss,
+  );
 }
 
 /** Fixed 1× emboss lighting (CSS-like text-shadow stack). */
@@ -577,56 +666,11 @@ export function raisedColour(surface: DebossOptions): string {
   return resolveEmbossFaceColour(surface);
 }
 
-function dropShadowBeyondMask(
-  mask: CanvasImageSource,
-  width: number,
-  height: number,
-  offsetX: number,
-  offsetY: number,
-  blur: number,
-  fillStyle: string,
-): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const layer = document.createElement('canvas');
-  layer.width = width;
-  layer.height = height;
-  const ctx = layer.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = fillStyle;
-  if (blur > 0) ctx.filter = `blur(${blur}px)`;
-  ctx.fillRect(0, 0, width, height);
-  ctx.filter = 'none';
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, offsetX, offsetY, width, height);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.drawImage(mask, 0, 0, width, height);
-  ctx.globalCompositeOperation = 'source-over';
-  return layer;
-}
-
-/** Inner edge band: original shape minus the same shape shifted from the lit edge. */
-function innerEmbossRim(
-  mask: CanvasImageSource,
-  width: number,
-  height: number,
-  shiftX: number,
-  shiftY: number,
-  blur: number,
-  fillStyle: string,
-): HTMLCanvasElement | null {
-  const rim = innerOverlay(mask, width, height, 0, 0, blur, fillStyle);
-  if (!rim) return null;
-  const ctx = rim.getContext('2d');
-  if (!ctx) return null;
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.drawImage(mask, -shiftX * 2, -shiftY * 2, width, height);
-  ctx.globalCompositeOperation = 'source-over';
-  return rim;
-}
 
 /**
- * Raised relief: band substrate → drop shadow on band → opaque face → edge rims.
- * No full-face multiply/screen; output is straight opaque alpha inside the mask.
+ * Raised relief. Light from the top-left: lit top-left inner wall, shadow on the
+ * bottom-right inner wall, and a contact shadow on the band outside that edge.
+ * The face stays the picked ink or the lifted band tint.
  */
 export function applyEmbossFromMask(
   ctx: CanvasRenderingContext2D,
@@ -638,36 +682,10 @@ export function applyEmbossFromMask(
   colourSource?: CanvasImageSource,
 ): void {
   const surface = embossSurfaceOptions(emboss);
-  const bandColour = surface.bandColour;
   const smoothMask = prepareDebossMask(mask, width, height) || mask;
-  const shade = embossShadingForBand(bandLuminance(bandColour));
   const faceFill = resolveEmbossFaceColour(surface);
-  const bandRgb = parseCssHexColour(bandColour) || { r: 255, g: 255, b: 255 };
-  const px = EMBOSS_LIGHTING_PX;
 
   if (typeof document === 'undefined') return;
-  const work = document.createElement('canvas');
-  work.width = width;
-  work.height = height;
-  const wctx = work.getContext('2d');
-  if (!wctx) return;
-
-  wctx.fillStyle = bandColour;
-  wctx.fillRect(0, 0, width, height);
-
-  const shadow = dropShadowBeyondMask(
-    smoothMask,
-    width,
-    height,
-    px.dropShadowOffset,
-    px.dropShadowOffset,
-    px.dropShadowBlur,
-    `rgba(0,0,0,${shade.dropShadowAlpha})`,
-  );
-  if (shadow) {
-    wctx.drawImage(shadow, 0, 0, width, height);
-  }
-
   const faceLayer = document.createElement('canvas');
   faceLayer.width = width;
   faceLayer.height = height;
@@ -687,82 +705,14 @@ export function applyEmbossFromMask(
     fctx.globalCompositeOperation = 'source-over';
   }
 
-  if (shade.lightBand) {
-    const innerShade = innerEmbossRim(
-      smoothMask,
-      width,
-      height,
-      px.innerShadeShift,
-      px.innerShadeShift,
-      px.innerShadeBlur,
-      px.innerShadeRgbaLight,
-    );
-    if (innerShade) fctx.drawImage(innerShade, 0, 0, width, height);
-  } else {
-    const highlight = innerEmbossRim(
-      smoothMask,
-      width,
-      height,
-      px.highlightShift,
-      px.highlightShift,
-      px.highlightBlur,
-      px.highlightRgba,
-    );
-    if (highlight) fctx.drawImage(highlight, 0, 0, width, height);
-    const innerShade = innerEmbossRim(
-      smoothMask,
-      width,
-      height,
-      px.innerShadeShift,
-      px.innerShadeShift,
-      px.innerShadeBlur,
-      px.innerShadeRgbaDark,
-    );
-    if (innerShade) fctx.drawImage(innerShade, 0, 0, width, height);
-  }
-
-  wctx.drawImage(faceLayer, 0, 0, width, height);
-
-  exportEmbossFromWork(ctx, wctx, smoothMask, width, height, bandRgb);
-}
-
-/** Straight-alpha emboss: opaque face inside mask; keep drop shadow outside mask on the band. */
-function exportEmbossFromWork(
-  ctx: CanvasRenderingContext2D,
-  workCtx: CanvasRenderingContext2D,
-  mask: CanvasImageSource,
-  width: number,
-  height: number,
-  bandRgb: { r: number; g: number; b: number },
-): void {
-  const maskCanvas = mask as HTMLCanvasElement;
-  const maskCtx = maskCanvas.getContext?.('2d');
-  if (!maskCtx) return;
-  const maskData = maskCtx.getImageData(0, 0, width, height).data;
-  const workData = workCtx.getImageData(0, 0, width, height);
-  const bandLum = pixelLuminance(bandRgb.r, bandRgb.g, bandRgb.b);
-  ctx.clearRect(0, 0, width, height);
-  const out = ctx.createImageData(width, height);
-  for (let offset = 0, pixel = 0; pixel < width * height; pixel += 1, offset += 4) {
-    const edge = maskData[offset];
-    const alpha = maskData[offset + 3];
-    const shapeAlpha = Math.max(alpha, edge);
-    const inShape = shapeAlpha >= 16;
-    const workAlpha = workData.data[offset + 3];
-    if (!inShape && workAlpha < 4) continue;
-    const r = workData.data[offset];
-    const g = workData.data[offset + 1];
-    const b = workData.data[offset + 2];
-    const lum = pixelLuminance(r, g, b);
-    if (!inShape && bandLum - lum < 8) continue;
-    out.data[offset] = r;
-    out.data[offset + 1] = g;
-    out.data[offset + 2] = b;
-    out.data[offset + 3] = inShape
-      ? Math.round(255 * Math.min(1, shapeAlpha / 255))
-      : Math.min(255, Math.round(workAlpha));
-  }
-  ctx.putImageData(out, 0, 0);
+  commitBakedBevel(
+    ctx,
+    liftCoverageAlpha(fctx.getImageData(0, 0, width, height), mask, width, height),
+    width,
+    height,
+    'emboss',
+    surface,
+  );
 }
 
 /** @deprecated use applyDebossFromMask */
@@ -890,6 +840,11 @@ export function renderEngravedTextCanvas(
     insideBlend: bandSurface.insideBlend,
     darkenFactor: bandSurface.darkenFactor,
     lightenFactor: bandSurface.lightenFactor,
+    rimWidth: bandSurface.rimWidth,
+    rimShadow: bandSurface.rimShadow,
+    rimHighlight: bandSurface.rimHighlight,
+    bevelStrength: bandSurface.bevelStrength,
+    detailScale: bandSurface.detailScale,
   }, mode);
   if (mode === 'emboss') {
     applyEmbossFromMask(ctx, mask, width, height, surface, metrics, colourSource);

@@ -83,6 +83,28 @@ export interface DraftKnockoutOptions {
    * while whiteThreshold and relief shading still apply.
    */
   keepImageColours?: boolean;
+  /**
+   * 3D bump strength. Default 8 when relief is on, strong enough to read on a wristband.
+   * Ignored for flat (non-engraved) products.
+   */
+  bumpScale?: number;
+  /** Soft-ramp blur radius in bump-texture pixels. Default about 3.5. */
+  bumpBlur?: number;
+  /** Peak bump deviation from the flat value 128. Default 84. Range 0-127. */
+  reliefDepth?: number;
+  /** Bevel rim width in pixels at a 600px reference size. Default 12. Scaled with the artwork. */
+  rimWidth?: number;
+  /** Inner-wall shadow strength. Default about 0.7. */
+  rimShadow?: number;
+  /** Lit inner wall and outer lip strength. Default about 0.92. */
+  rimHighlight?: number;
+  /** Multiplier on the baked bevel. 0 disables the baked pass. Default 1. */
+  bevelStrength?: number;
+  /**
+   * Longest edge of the 3D print texture when this product uses relief.
+   * Default 2048. Values above 4096 are clamped. Flat products stay at 1024.
+   */
+  textureMaxEdge?: number;
   /** Band fill pixels under the artwork when fill tracks body colour (segmented / swirl). */
   bandColourSource?: CanvasImageSource;
 }

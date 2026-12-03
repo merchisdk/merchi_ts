@@ -15,6 +15,7 @@ import {
   knockoutBindingForFields,
   knockoutHasRelief,
   knockoutOptionsFromObject,
+  readKnockoutReliefNumbers,
   resolveKnockoutRelief,
 } from './imageKnockout';
 import { DEFAULT_DEBOSS_INSIDE_BLEND } from './engravedEffect';
@@ -1193,6 +1194,7 @@ export function mergeKnockoutOptions(
       : DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
     engravedDepth: Boolean(defaults.engravedDepth),
     relief: defaults.relief,
+    ...readKnockoutReliefNumbers(defaults),
     ...(Number.isFinite(Number(defaults.insideBlend))
       ? { insideBlend: Number(defaults.insideBlend) }
       : {}),
@@ -1229,6 +1231,7 @@ export function mergeKnockoutOptions(
   if (typeof binding.knockout.keepImageColours === 'boolean') {
     merged.keepImageColours = binding.knockout.keepImageColours;
   }
+  Object.assign(merged, readKnockoutReliefNumbers(binding.knockout));
   if (knockoutHasRelief(merged)) {
     merged.engravedDepth = true;
     if (!merged.colourMode) merged.colourMode = 'auto';
@@ -1430,6 +1433,10 @@ export function debossOptionsForObject(
   insideBlend?: number;
   darkenFactor?: number;
   lightenFactor?: number;
+  rimWidth?: number;
+  rimShadow?: number;
+  rimHighlight?: number;
+  bevelStrength?: number;
   colourSource?: HTMLCanvasElement;
 } {
   const bandColour = bandSurfaceColourForObject(state, obj);
@@ -1443,10 +1450,10 @@ export function debossOptionsForObject(
   let insideBlend: number | undefined;
   let darkenFactor: number | undefined;
   let lightenFactor: number | undefined;
+  const fromKnockout = template
+    ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId)
+    : undefined;
   if (dualLayerHint || template) {
-    const fromKnockout = template
-      ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId)
-      : undefined;
     if (dualLayerHint) {
       const fromBinding = fromKnockout?.insideBlend;
       insideBlend = Number.isFinite(Number(fromBinding))
@@ -1469,6 +1476,10 @@ export function debossOptionsForObject(
     insideBlend,
     darkenFactor,
     lightenFactor,
+    rimWidth: fromKnockout?.rimWidth,
+    rimShadow: fromKnockout?.rimShadow,
+    rimHighlight: fromKnockout?.rimHighlight,
+    bevelStrength: fromKnockout?.bevelStrength,
     colourSource: colourSource ?? undefined,
   };
 }

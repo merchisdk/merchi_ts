@@ -288,7 +288,37 @@ Add bindings on each draft template's `customisationMap`:
 - `fieldId` on an `image_fill` row is the **colour source** variation (for example Inside color). `targetFieldId` is the **file upload** field that receives the mask.
 - Alternatively, bind the upload field directly: `{ "fieldId": <uploadFieldId>, "role": "image_fill", "targetFieldId": <colourFieldId> }`.
 - `whiteThreshold` (0-255, default 248): pixels at or above this value are treated as transparent when the file has no alpha (JPG or solid white background).
-- `engravedDepth`: optional subtle inner shading on knockout text and logos. Off by default.
+- `engravedDepth`: when true (or when `relief` is `deboss` or `emboss`), knockout text and logos are drawn with a real recess or raise. Off by default. Flat products are unchanged.
+- `relief`: `deboss` (default when `engravedDepth` is true) or `emboss`. Deboss lights from the top-left: shadow on the top-left inner wall, light on the bottom-right inner wall, a thin lip highlight just outside the top-left, and soft occlusion around the glyph (stronger on the bottom-right). Emboss flips the inner walls and puts the contact shadow outside the bottom-right. The shading is baked into the colour texture, on the band side of the edge as well as inside the glyph, so it stays visible on black ink and on multi-colour stripes.
+
+Relief depth is also configurable. Set these on a binding's `knockout` object or on `knockoutDefaults`. Binding values win. They apply only when relief is on.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `bumpScale` | 8 | 3D bump map strength. The previous hard-coded value was 0.028, which was invisible. |
+| `bumpBlur` | 3.5 | Soft-ramp radius in bump-texture pixels. 0 keeps a hard height step. |
+| `reliefDepth` | 84 | Peak height deviation from flat (128) in the bump map. Clamped to 0-127. |
+| `rimWidth` | 12 | Bevel width in pixels at a 600px reference. On a short text line it is capped to about 5.5px so letter centres keep their ink. 3D textures widen it again when the artwork is shrunk. |
+| `rimShadow` | 0.7 | Inner-wall shadow strength. |
+| `rimHighlight` | 0.92 | Lit inner wall and outer lip strength. |
+| `bevelStrength` | 1 | Multiplier on the baked bevel. 0 turns the baked pass off. |
+| `textureMaxEdge` | 2048 | Longest edge of the 3D print texture for relief products. Clamped to 4096, and the texture is also kept within about 4 million pixels. Products without relief stay at 1024. |
+
+The face colour does not change to fake depth. Picked ink stays the picked ink, and `keepImageColours` logos keep their original pixels (the old 0.82 face darken is skipped for those logos). Depth comes from the rim, the lip, the occlusion, and the bump map.
+
+```json
+{
+  "knockoutDefaults": {
+    "whiteThreshold": 248,
+    "engravedDepth": true,
+    "relief": "deboss",
+    "bumpScale": 8,
+    "bumpBlur": 3.5,
+    "rimWidth": 12,
+    "textureMaxEdge": 2048
+  }
+}
+```
 
 Patch templates through the Merchi API on product draft templates (`customisationMap.fieldBindings`).
 

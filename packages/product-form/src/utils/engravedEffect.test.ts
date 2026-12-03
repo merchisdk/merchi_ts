@@ -1,6 +1,8 @@
 import {
   applyDebossFromMask,
+  applyEmbossFromMask,
   bandLuminance,
+  bevelRimWidthPx,
   countDebossRimPixels,
   debossInsetRimWidthPx,
   debossShadingForBand,
@@ -11,6 +13,7 @@ import {
   embossFaceColour,
   embossSurfaceOptions,
   raisedColour,
+  resolveBevelRimPx,
   resolveEmbossFaceColour,
   recessColour,
   draftTextForRender,
@@ -364,6 +367,14 @@ test('countDebossRimPixels finds antialiased edge band on prepared mask', () => 
 test('debossInsetRimWidthPx scales with render size', () => {
   expect(debossInsetRimWidthPx(600)).toBeCloseTo(3, 1);
   expect(debossInsetRimWidthPx(3694)).toBeGreaterThan(15);
+});
+
+test('bevelRimWidthPx is wider than the old 3px inset and grows with detail scale', () => {
+  expect(bevelRimWidthPx(600)).toBeGreaterThan(debossInsetRimWidthPx(600));
+  expect(resolveBevelRimPx(200, 80, undefined, 1)).toBeGreaterThanOrEqual(2);
+  const flat = resolveBevelRimPx(400, 200, 12, 1);
+  const scaled = resolveBevelRimPx(400, 200, 12, 2);
+  expect(scaled).toBeGreaterThan(flat);
 });
 
 test('applyDebossFromMask darkens swirl band pixels on the face', () => {

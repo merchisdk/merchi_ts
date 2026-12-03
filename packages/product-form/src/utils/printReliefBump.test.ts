@@ -1,7 +1,10 @@
 import {
+  PRINT_RELIEF_BUMP_DEPTH,
   PRINT_RELIEF_BUMP_FLAT,
   compositeReliefIntoBumpData,
   drawPrintReliefBumpMap,
+  resolvePrintReliefSettings,
+  writeSoftReliefHeight,
 } from './printReliefBump';
 import type { DraftCanvasState } from './types';
 
@@ -56,4 +59,73 @@ test('drawPrintReliefBumpMap leaves flat surface neutral', () => {
   );
   const px = ctx.getImageData(10, 10, 1, 1).data;
   expect(px[0]).not.toBe(PRINT_RELIEF_BUMP_FLAT);
+});
+
+test('writeSoftReliefHeight keeps a flat interior and a ramp at the edge', () => {
+  const width = 16;
+  const height = 1;
+  const alphas = new Float32Array(width);
+  for (let x = 6; x < width; x += 1) alphas[x] = 255;
+  const bump = new Uint8ClampedArray(width * 4);
+  bump.fill(PRINT_RELIEF_BUMP_FLAT);
+  writeSoftReliefHeight(bump, alphas, width, height, 'deboss', PRINT_RELIEF_BUMP_DEPTH, 2);
+  const interior = bump[15 * 4];
+  const edge = bump[5 * 4];
+  expect(interior).toBeLessThan(PRINT_RELIEF_BUMP_FLAT - 40);
+  expect(edge).toBeGreaterThan(interior);
+  expect(edge).toBeLessThan(PRINT_RELIEF_BUMP_FLAT);
+  const raised = new Uint8ClampedArray(width * 4);
+  raised.fill(PRINT_RELIEF_BUMP_FLAT);
+  writeSoftReliefHeight(raised, alphas, width, height, 'emboss', PRINT_RELIEF_BUMP_DEPTH, 2);
+  expect(raised[15 * 4]).toBeGreaterThan(PRINT_RELIEF_BUMP_FLAT);
+});
+
+test('resolvePrintReliefSettings defaults visible depth and clamps the texture edge', () => {
+  const state = {
+    width: 100,
+    height: 40,
+    objects: [{
+      id: 't',
+      type: 'text' as const,
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 20,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      engravedDepth: true,
+    }],
+  };
+  const tuned = resolvePrintReliefSettings({
+    customisationMap: {
+      knockoutDefaults: { bumpScale: 5, bumpBlur: 2, textureMaxEdge: 9000 },
+    },
+  }, state);
+  expect(tuned.hasRelief).toBe(true);
+  expect(tuned.bumpScale).toBe(5);
+  expect(tuned.bumpBlur).toBe(2);
+  expect(tuned.textureMaxEdge).toBe(4096);
+  expect(tuned.reliefDepth).toBe(PRINT_RELIEF_BUMP_DEPTH);
+
+  const plain = resolvePrintReliefSettings({
+    customisationMap: { knockoutDefaults: { bumpScale: 9 } },
+  }, {
+    width: 100,
+    height: 40,
+    objects: [{
+      id: 't',
+      type: 'text' as const,
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 20,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      text: 'Hi',
+    }],
+  });
+  expect(plain.hasRelief).toBe(false);
+  expect(plain.bumpScale).toBe(9);
 });

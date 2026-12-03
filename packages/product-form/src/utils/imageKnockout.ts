@@ -31,7 +31,7 @@ export { renderEngravedTextCanvas };
 
 /** Engraved relief surface: same options path as {@link renderEngravedTextCanvas}. */
 export function knockoutEngravedSurface(
-  options: DraftKnockoutOptions | undefined,
+  options: (DraftKnockoutOptions & { detailScale?: number }) | undefined,
   fill: string,
   relief: 'deboss' | 'emboss',
 ) {
@@ -44,6 +44,12 @@ export function knockoutEngravedSurface(
     insideBlend: options?.insideBlend,
     darkenFactor: options?.darkenFactor,
     lightenFactor: options?.lightenFactor,
+    preserveSourceColours: Boolean(options?.keepImageColours),
+    rimWidth: options?.rimWidth,
+    rimShadow: options?.rimShadow,
+    rimHighlight: options?.rimHighlight,
+    bevelStrength: options?.bevelStrength,
+    detailScale: options?.detailScale,
   }, relief);
 }
 
@@ -67,6 +73,30 @@ export function knockoutHasRelief(
   knockout?: Pick<DraftKnockoutOptions, 'engravedDepth' | 'relief'> | null,
 ): boolean {
   return resolveKnockoutRelief(knockout) !== 'flat';
+}
+
+const RELIEF_NUMERIC_KEYS = [
+  'bumpScale',
+  'bumpBlur',
+  'reliefDepth',
+  'rimWidth',
+  'rimShadow',
+  'rimHighlight',
+  'bevelStrength',
+  'textureMaxEdge',
+] as const;
+
+/** Copy finite relief numbers from a knockout binding or knockoutDefaults. */
+export function readKnockoutReliefNumbers(
+  source?: Partial<DraftKnockoutOptions> | null,
+): Partial<DraftKnockoutOptions> {
+  const out: Partial<DraftKnockoutOptions> = {};
+  if (!source) return out;
+  for (const key of RELIEF_NUMERIC_KEYS) {
+    const value = Number(source[key]);
+    if (Number.isFinite(value)) out[key] = value;
+  }
+  return out;
 }
 
 export function renderKnockoutMaskCanvas(
@@ -107,6 +137,7 @@ export function renderKnockoutCanvas(
   fill: string,
   options?: DraftKnockoutOptions,
   referenceSize?: number,
+  detailScale?: number,
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const sampleWidth = Math.max(1, Math.round(width));
@@ -135,7 +166,7 @@ export function renderKnockoutCanvas(
       referenceSize ?? Math.max(sampleWidth, sampleHeight),
     );
     const surface = knockoutEngravedSurface(
-      options,
+      { ...options, detailScale },
       fill,
       relief === 'emboss' ? 'emboss' : 'deboss',
     );
@@ -240,5 +271,7 @@ export function knockoutOptionsFromObject(
     darkenFactor: fromBinding?.darkenFactor ?? defaults.darkenFactor,
     lightenFactor: fromBinding?.lightenFactor ?? defaults.lightenFactor,
     keepImageColours: fromBinding?.keepImageColours ?? defaults.keepImageColours,
+    ...readKnockoutReliefNumbers(defaults),
+    ...readKnockoutReliefNumbers(fromBinding),
   };
 }
