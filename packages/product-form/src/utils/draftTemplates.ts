@@ -1193,6 +1193,15 @@ export function mergeKnockoutOptions(
       : DEFAULT_KNOCKOUT_WHITE_THRESHOLD,
     engravedDepth: Boolean(defaults.engravedDepth),
     relief: defaults.relief,
+    ...(Number.isFinite(Number(defaults.insideBlend))
+      ? { insideBlend: Number(defaults.insideBlend) }
+      : {}),
+    ...(Number.isFinite(Number(defaults.darkenFactor))
+      ? { darkenFactor: Number(defaults.darkenFactor) }
+      : {}),
+    ...(Number.isFinite(Number(defaults.lightenFactor))
+      ? { lightenFactor: Number(defaults.lightenFactor) }
+      : {}),
   };
   const binding = knockoutBindingForFields(template, colourFieldId, targetFieldId);
   if (!binding?.knockout) return merged;
@@ -1210,6 +1219,12 @@ export function mergeKnockoutOptions(
   }
   if (Number.isFinite(Number(binding.knockout.insideBlend))) {
     merged.insideBlend = Number(binding.knockout.insideBlend);
+  }
+  if (Number.isFinite(Number(binding.knockout.darkenFactor))) {
+    merged.darkenFactor = Number(binding.knockout.darkenFactor);
+  }
+  if (Number.isFinite(Number(binding.knockout.lightenFactor))) {
+    merged.lightenFactor = Number(binding.knockout.lightenFactor);
   }
   if (typeof binding.knockout.keepImageColours === 'boolean') {
     merged.keepImageColours = binding.knockout.keepImageColours;
@@ -1363,6 +1378,8 @@ export function knockoutOptionsForRender(
     bandColour: deboss.bandColour,
     insideColourHint: deboss.insideColourHint,
     insideBlend: deboss.insideBlend ?? options.insideBlend,
+    darkenFactor: deboss.darkenFactor ?? options.darkenFactor,
+    lightenFactor: deboss.lightenFactor ?? options.lightenFactor,
     keepImageColours: options.keepImageColours,
     bandColourSource: deboss.colourSource,
   };
@@ -1411,6 +1428,8 @@ export function debossOptionsForObject(
   bandColour: string;
   insideColourHint?: string;
   insideBlend?: number;
+  darkenFactor?: number;
+  lightenFactor?: number;
   colourSource?: HTMLCanvasElement;
 } {
   const bandColour = bandSurfaceColourForObject(state, obj);
@@ -1422,13 +1441,21 @@ export function debossOptionsForObject(
     && !bodyBandPixels,
   );
   let insideBlend: number | undefined;
-  if (dualLayerHint) {
-    const fromBinding = template
-      ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId).insideBlend
+  let darkenFactor: number | undefined;
+  let lightenFactor: number | undefined;
+  if (dualLayerHint || template) {
+    const fromKnockout = template
+      ? mergeKnockoutOptions(template, obj.colourFieldId, obj.merchiFieldId)
       : undefined;
-    insideBlend = Number.isFinite(Number(fromBinding))
-      ? Number(fromBinding)
-      : DEFAULT_DEBOSS_INSIDE_BLEND;
+    if (dualLayerHint && Number.isFinite(Number(fromKnockout?.insideBlend))) {
+      insideBlend = Number(fromKnockout!.insideBlend);
+    }
+    if (Number.isFinite(Number(fromKnockout?.darkenFactor))) {
+      darkenFactor = Number(fromKnockout.darkenFactor);
+    }
+    if (Number.isFinite(Number(fromKnockout?.lightenFactor))) {
+      lightenFactor = Number(fromKnockout.lightenFactor);
+    }
   }
   const colourSource = bodyBandPixels || (!dualLayerHint && hasMultiColourBodyFill(state))
     ? bandColourSourceForObject(state, obj)
@@ -1437,6 +1464,8 @@ export function debossOptionsForObject(
     bandColour,
     insideColourHint: dualLayerHint ? insideColourHint : undefined,
     insideBlend,
+    darkenFactor,
+    lightenFactor,
     colourSource: colourSource ?? undefined,
   };
 }

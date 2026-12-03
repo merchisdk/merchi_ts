@@ -1104,6 +1104,8 @@ export default function DraftDesignerSheet({
             face.state,
             templateImageSources(face.template, apiUrl),
             fixedSizeFieldIds,
+            undefined,
+            face.template,
           );
           drafts = upsertGroupTemplateDraft(drafts, product.id, index, {
             templateId: face.template.id,

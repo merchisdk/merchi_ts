@@ -236,6 +236,8 @@ export function knockoutOptionsFromObject(
     relief,
     colourMode,
     insideBlend: fromBinding?.insideBlend ?? defaults.insideBlend,
+    darkenFactor: fromBinding?.darkenFactor ?? defaults.darkenFactor,
+    lightenFactor: fromBinding?.lightenFactor ?? defaults.lightenFactor,
     keepImageColours: fromBinding?.keepImageColours ?? defaults.keepImageColours,
   };
 }
