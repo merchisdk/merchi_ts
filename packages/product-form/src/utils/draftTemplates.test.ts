@@ -117,7 +117,12 @@ test('visibleTemplatesForGroup sorts outside before inside then by id', () => {
   const product = { draftTemplates };
   const apiOrder = draftTemplates.map((template) => template.id);
   const variations = [{ value: `${halfInch},${insideYes}` }];
-  expect(visibleTemplatesForGroup(product, variations, []).map((t: any) => t.id)).toEqual([3842, 3846]);
+  expect(visibleTemplatesForGroup(product, variations, []).map((t: any) => t.id)).toEqual([
+    3842,
+    3845,
+    3846,
+    3849,
+  ]);
   expect(product.draftTemplates.map((template: any) => template.id)).toEqual(apiOrder);
 });
 

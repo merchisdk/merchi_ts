@@ -13,7 +13,7 @@
     "start": "react-scripts start",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
-    "test:dom": "node --test test/*.test.mjs"
+    "test:dom": "node --test test/contact-form.test.mjs test/engraved-edge-segment.test.mjs test/knockout-artifacts.test.mjs test/knockout-colour-artifacts.test.mjs test/knockout-colour-fixture.test.mjs test/knockout-colour.test.mjs test/knockout-logo-deboss.test.mjs test/knockout-shade-match.test.mjs test/tooltip-body.test.mjs test/tooltip-id.test.mjs"
   },
   "repository": {
     "type": "git",
