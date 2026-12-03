@@ -1260,6 +1260,52 @@ export function imageFillSourceFieldId(
   return reverse?.fieldId != null ? Number(reverse.fieldId) : undefined;
 }
 
+function cssHexFromRgb(r: number, g: number, b: number): string {
+  const byte = (value: number) => Math.min(255, Math.max(0, Math.round(value)))
+    .toString(16)
+    .padStart(2, '0');
+  return `#${byte(r)}${byte(g)}${byte(b)}`;
+}
+
+function sampleBodyFillAtPoint(
+  state: DraftCanvasState,
+  x: number,
+  y: number,
+  fallback: string,
+): string {
+  const texture = paintBodyFillTexture(state);
+  if (!texture) return fallback;
+  const ctx = texture.getContext('2d');
+  if (!ctx) return fallback;
+  const px = Math.min(texture.width - 1, Math.max(0, Math.round(x)));
+  const py = Math.min(texture.height - 1, Math.max(0, Math.round(y)));
+  const data = ctx.getImageData(px, py, 1, 1).data;
+  return cssHexFromRgb(data[0], data[1], data[2]);
+}
+
+/** Crop multi-colour body fill to an object box for engraved face sampling. */
+export function bandColourSourceForObject(
+  state: DraftCanvasState,
+  obj: DraftCanvasObject,
+  width?: number,
+  height?: number,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || !hasMultiColourBodyFill(state)) return null;
+  const texture = paintBodyFillTexture(state);
+  if (!texture) return null;
+  const w = Math.max(1, Math.round(width ?? obj.width ?? 1));
+  const h = Math.max(1, Math.round(height ?? obj.height ?? 1));
+  const sx = Math.round(obj.x || 0);
+  const sy = Math.round(obj.y || 0);
+  const crop = document.createElement('canvas');
+  crop.width = w;
+  crop.height = h;
+  const ctx = crop.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(texture, sx, sy, w, h, 0, 0, w, h);
+  return crop;
+}
+
 export function bandSurfaceColourForObject(
   state: DraftCanvasState,
   obj?: DraftCanvasObject,
@@ -1267,6 +1313,12 @@ export function bandSurfaceColourForObject(
   const width = Number(state.width) || 1000;
   const height = Number(state.height) || 500;
   const rects = (state.objects || []).filter((item) => item.type === 'rect' && item.fill);
+  if (obj && hasMultiColourBodyFill(state)) {
+    const cx = (obj.x || 0) + Math.max(1, obj.width || 1) / 2;
+    const cy = (obj.y || 0) + Math.max(1, obj.height || 1) / 2;
+    const sampled = sampleBodyFillAtPoint(state, cx, cy, '');
+    if (sampled) return sampled;
+  }
   if (obj) {
     const atPoint = rects.find((item) => (
       obj.x >= item.x
@@ -1312,6 +1364,7 @@ export function knockoutOptionsForRender(
     insideColourHint: deboss.insideColourHint,
     insideBlend: deboss.insideBlend ?? options.insideBlend,
     keepImageColours: options.keepImageColours,
+    bandColourSource: deboss.colourSource,
   };
 }
 
@@ -1323,16 +1376,50 @@ export function engravedReliefForObject(
   return mode === 'emboss' ? 'emboss' : 'deboss';
 }
 
+function bodySliceColours(state: DraftCanvasState): string[] {
+  return (state.objects || [])
+    .filter((item) => item.type === 'rect'
+      && item.artworkRole === 'body_colour_fill'
+      && item.fill
+      && item.fillStyle !== 'swirl')
+    .map((item) => String(item.fill).toLowerCase());
+}
+
+export function engravedFillTracksBodyBand(
+  state: DraftCanvasState,
+  obj: DraftCanvasObject,
+  template?: any,
+): boolean {
+  if (!hasMultiColourBodyFill(state)) return false;
+  const fill = obj.fill?.toLowerCase();
+  if (!fill) return false;
+  const colourFieldId = obj.colourFieldId;
+  if (template && colourFieldId != null) {
+    const binding = bindingForField(fieldBindingsFrom(template), colourFieldId);
+    if (binding?.role === 'body_colour_fill') return true;
+    const field = { id: colourFieldId };
+    if (countsAsBackgroundColour(field, template)) return true;
+  }
+  return bodySliceColours(state).includes(fill);
+}
+
 export function debossOptionsForObject(
   state: DraftCanvasState,
   obj: DraftCanvasObject,
   template?: any,
-): { bandColour: string; insideColourHint?: string; insideBlend?: number } {
+): {
+  bandColour: string;
+  insideColourHint?: string;
+  insideBlend?: number;
+  colourSource?: HTMLCanvasElement;
+} {
   const bandColour = bandSurfaceColourForObject(state, obj);
   const insideColourHint = obj.fill;
+  const bodyBandPixels = engravedFillTracksBodyBand(state, obj, template);
   const dualLayerHint = Boolean(
     insideColourHint
-    && bandColour.toLowerCase() !== insideColourHint.toLowerCase(),
+    && bandColour.toLowerCase() !== insideColourHint.toLowerCase()
+    && !bodyBandPixels,
   );
   let insideBlend: number | undefined;
   if (dualLayerHint) {
@@ -1343,10 +1430,14 @@ export function debossOptionsForObject(
       ? Number(fromBinding)
       : DEFAULT_DEBOSS_INSIDE_BLEND;
   }
+  const colourSource = bodyBandPixels || (!dualLayerHint && hasMultiColourBodyFill(state))
+    ? bandColourSourceForObject(state, obj)
+    : undefined;
   return {
     bandColour,
     insideColourHint: dualLayerHint ? insideColourHint : undefined,
     insideBlend,
+    colourSource: colourSource ?? undefined,
   };
 }
 

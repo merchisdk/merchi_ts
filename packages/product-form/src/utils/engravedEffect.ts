@@ -20,7 +20,10 @@ export interface DebossOptions {
   lightenFactor?: number;
 }
 
-export type EngravedBandOptions = DebossOptions;
+export type EngravedBandOptions = DebossOptions & {
+  /** Per-pixel band colours cropped to the artwork (segmented / swirl body fill). */
+  colourSource?: CanvasImageSource;
+};
 
 const DEBOSS_SUPERSAMPLE = 3;
 
@@ -502,7 +505,7 @@ function dropShadowBeyondMask(
   return layer;
 }
 
-/** Inner edge band: shift mask, clip to original shape (top/left or bottom/right rim). */
+/** Inner edge band: original shape minus the same shape shifted from the lit edge. */
 function innerEmbossRim(
   mask: CanvasImageSource,
   width: number,
@@ -512,12 +515,12 @@ function innerEmbossRim(
   blur: number,
   fillStyle: string,
 ): HTMLCanvasElement | null {
-  const rim = innerOverlay(mask, width, height, shiftX, shiftY, blur, fillStyle);
+  const rim = innerOverlay(mask, width, height, 0, 0, blur, fillStyle);
   if (!rim) return null;
   const ctx = rim.getContext('2d');
   if (!ctx) return null;
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.drawImage(mask, 0, 0, width, height);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.drawImage(mask, -shiftX * 2, -shiftY * 2, width, height);
   ctx.globalCompositeOperation = 'source-over';
   return rim;
 }
@@ -781,17 +784,18 @@ export function renderEngravedTextCanvas(
   const ref = referenceSize ?? Math.max(height, size * 4, 600);
   const metrics = engravedMetricsForSize(ref);
   const mode = relief ?? (obj.knockoutRelief === 'emboss' ? 'emboss' : 'deboss');
+  const { colourSource, ...bandSurface } = band;
   const surface = engravedSurfaceForRelief({
-    bandColour: band.bandColour,
-    insideColourHint: band.insideColourHint ?? fill,
-    insideBlend: band.insideBlend,
-    darkenFactor: band.darkenFactor,
-    lightenFactor: band.lightenFactor,
+    bandColour: bandSurface.bandColour,
+    insideColourHint: bandSurface.insideColourHint ?? fill,
+    insideBlend: bandSurface.insideBlend,
+    darkenFactor: bandSurface.darkenFactor,
+    lightenFactor: bandSurface.lightenFactor,
   }, mode);
   if (mode === 'emboss') {
-    applyEmbossFromMask(ctx, mask, width, height, surface, metrics);
+    applyEmbossFromMask(ctx, mask, width, height, surface, metrics, colourSource);
   } else {
-    applyDebossFromMask(ctx, mask, width, height, surface, metrics);
+    applyDebossFromMask(ctx, mask, width, height, surface, metrics, colourSource);
   }
   return canvas;
 }
