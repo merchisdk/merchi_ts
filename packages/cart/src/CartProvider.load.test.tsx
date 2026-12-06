@@ -142,6 +142,45 @@ describe('cart load and replacement failures', () => {
     expect(mockPost).not.toHaveBeenCalled();
     expect(reportCartFailure).not.toHaveBeenCalled();
   });
+  it('uses one new cart when concurrent additions find the saved cart has been paid', async () => {
+    await mountSavedCart();
+    const paidCart = { id: 42, isTest: false, invoice: { unpaid: false }, cartItems: [{ id: 7 }] };
+    mockGet.mockResolvedValue({ toJson: () => paidCart });
+    const onSuccess = jest.fn(), onError = jest.fn();
+    const job = { product: { id: 44 }, quantity: 1 };
+
+    await act(async () => {
+      await Promise.all([
+        (window as any).addCartItem(job, onSuccess, onError),
+        (window as any).addCartItem(job, onSuccess, onError),
+      ]);
+    });
+
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledWith('/carts/', expect.objectContaining({ method: 'POST' }));
+    expect(setCartCookie).toHaveBeenCalledWith(5, expect.objectContaining({ id: 99 }), undefined, false);
+    expect(onSuccess.mock.calls.map(([item]) => item.cart.id)).toEqual([99, 99]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+  it('leaves the paid cart untouched when a new shopping cart cannot be created', async () => {
+    const paidCart = { id: 42, isTest: false, invoice: { unpaid: false }, cartItems: [{ id: 7 }] };
+    mockGet.mockResolvedValue({ toJson: () => paidCart });
+    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => {
+      root.render(<CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>);
+    });
+    const onSuccess = jest.fn(), onError = jest.fn();
+
+    await act(async () => {
+      await (window as any).addCartItem({ product: { id: 44 }, quantity: 1 }, onSuccess, onError);
+    });
+
+    expect(context.cart).toEqual(paidCart);
+    expect(setCartCookie).not.toHaveBeenCalled();
+    expect(mockCreateItem).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
   it('does not expose cart operations until a suspended provider commits', async () => {
     setUserAgent(headlessUserAgent);
     (getCartCookie as jest.Mock).mockResolvedValue(undefined);
@@ -390,6 +429,8 @@ describe('cart load and replacement failures', () => {
     expect(mockCreateItem).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
+    (getCartCookie as jest.Mock).mockResolvedValue(['99', 'new-token']);
+    mockGet.mockResolvedValue({ toJson: () => ({ id: 99, token: 'new-token', isTest: false }) });
     await act(async () => { await (window as any).addCartItem(job, onSuccess, onError); });
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(mockCreateItem).toHaveBeenCalledTimes(2);

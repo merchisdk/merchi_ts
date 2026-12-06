@@ -614,6 +614,7 @@ const CartProvider = ({
   const cartInitializations = useRef(new Map<
     number | undefined, Promise<{ skippedCreation: boolean; cart?: any }>
   >());
+  const cartsForNewItems = useRef(new Map<number | undefined, Promise<any>>());
 
   async function attachSavedClientIfNeeded(cartJson: any) {
     if (cartJson?.client?.id) {
@@ -785,6 +786,23 @@ const CartProvider = ({
     });
   }
 
+  function getCartForNewItem() {
+    let pending = cartsForNewItems.current.get(domainId);
+    if (!pending) {
+      // Reload the cart before adding: checkout in another tab may have paid it.
+      pending = actionGetMerchiCart().then(currentCart => {
+        if (currentCart?.invoice?.unpaid === false) {
+          return createCartAndCookie(undefined, true);
+        }
+        return currentCart;
+      }).finally(() => {
+        cartsForNewItems.current.delete(domainId);
+      });
+      cartsForNewItems.current.set(domainId, pending);
+    }
+    return pending;
+  }
+
   async function clearCart(callback?: () => void) {
     await createCartAndCookie(() => {
       setAlert(previous => ({ ...previous, show: false }));
@@ -910,12 +928,10 @@ const CartProvider = ({
     try {
       const jobEnt = makeJob(jobJson, true);
       const cartItemProduct = makeProduct({ id: (jobEnt.product as any).id });
-      // Legacy clients can call addCartItem directly, without first opening
-      // the cart or waiting for React to commit the initialized cart state.
-      const readyCart = cart?.id ? cart : await actionGetMerchiCart();
+      const readyCart = await getCartForNewItem();
       if (!readyCart?.id) throw new Error('Unable to initialize cart. Please try again.');
       setFetchingCart(true);
-      const cartToken = await getCartCookieToken((domainId as number));
+      const cartToken = readyCart.token || await getCartCookieToken((domainId as number));
       const cartEnt = makeCart(readyCart, false, cartToken);
       const cartItemEnt = makeCartItem({}, true);
 
