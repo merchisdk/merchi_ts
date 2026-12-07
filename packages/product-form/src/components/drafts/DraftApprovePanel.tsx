@@ -25,18 +25,13 @@ function DraftPreview({
   name?: string;
 }) {
   const { canvasPreview } = templateData;
-  const [band, setBand] = useState(false);
   return (
     <figure className='merchi-product-draft-approve-preview'>
       {name ? <figcaption>{name}</figcaption> : null}
-      <div className={`merchi-product-draft-approve-preview-scroll${band ? ' is-band' : ''}`}>
+      <div className='merchi-product-draft-approve-preview-frame'>
         <img
           src={canvasPreview}
           alt={name ? `${name} draft` : 'Draft preview'}
-          onLoad={(event) => {
-            const img = event.currentTarget;
-            setBand(img.naturalWidth / Math.max(img.naturalHeight, 1) > 4);
-          }}
         />
       </div>
     </figure>
@@ -220,10 +215,17 @@ export default function DraftApprovePanel({
     }
   }
   const draftCount = draftData.length;
+  const previewCount = Math.max(
+    1,
+    draftData.reduce((count, group) => count + (group.templateData?.length || 0), 0),
+  );
   const approveLabel = draftCount === 1 ? 'Approve draft' : 'Approve drafts';
 
   return (
-    <div className='merchi-product-draft-approve-layout'>
+    <div
+      className='merchi-product-draft-approve-layout'
+      style={{ '--merchi-draft-preview-count': previewCount } as React.CSSProperties}
+    >
       <div className='merchi-product-draft-approve-intro'>
         <h2 id='merchi-product-draft-approve-title'>
           {approveLabel}
@@ -236,7 +238,7 @@ export default function DraftApprovePanel({
       </div>
       <div className='merchi-product-draft-approve-body'>
         {[...draftData].sort((a, b) => a.groupIndex - b.groupIndex).map((draft) => (
-          <div key={draft.groupIndex} className={classNameDraftGroupContainer}>
+          <div key={draft.groupIndex} className={`${classNameDraftGroupContainer} merchi-product-draft-approve-group`}>
             <h3 className={classNameDraftGroupTitle}>Group {draft.groupIndex + 1}</h3>
             {draft.templateData.map((tD: RenderedDraftPreview, tDIndex: number) => (
               <DraftPreview
