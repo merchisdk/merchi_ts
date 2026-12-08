@@ -1,6 +1,6 @@
 {
   "name": "@merchi/sdk",
-  "version": "1.42.49",
+  "version": "1.42.50",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
