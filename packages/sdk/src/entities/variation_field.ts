@@ -95,6 +95,9 @@ export class VariationField extends Entity {
   @VariationField.property()
   public allowAllPantones?: boolean;
 
+  @VariationField.property({type: Boolean})
+  public optionSearch?: boolean;
+
   @VariationField.property()
   public isHtml?: boolean;
 
