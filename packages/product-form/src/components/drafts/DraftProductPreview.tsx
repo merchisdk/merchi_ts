@@ -16,8 +16,11 @@ import {
   bodyFillModeForSurface,
   bodyFillRenderPlan,
   multiColourBodyFillStateForPrint,
+  printFaceSource,
   type PreviewSurfaceBinding,
 } from '../../utils/previewBandFill';
+import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
+import { bandFillMapping, printUvsAreCylindrical } from '../../utils/previewModelMapping';
 import {
   bodyColourFromDesign,
   drawBodyFillTexture,
@@ -192,6 +195,8 @@ async function mountPreview(
   let materials = new Map<string, any[]>();
   let root: { scale: { y: number } } = { scale: { y: 1 } };
   let frameId = 0;
+  // Closed bands keep the wristband fill until a loaded print mesh says otherwise.
+  let cylindricalPrints = true;
 
   function resize() {
     const width = Math.max(host.clientWidth, 1);
@@ -240,6 +245,7 @@ async function mountPreview(
     const props = getProps();
     const catalog = props.sizeTemplates?.length ? props.sizeTemplates : props.templates;
     root.scale.y = previewScaleY(catalog, props.activeTemplateId, props.surfaces);
+    const fillMapping = bandFillMapping(cylindricalPrints);
     materials.forEach((mats, name) => {
       const surface = surfaceNamed(name);
       if (surface?.role !== 'body') return;
@@ -268,7 +274,7 @@ async function mountPreview(
               size.width,
               size.height,
               bodyColourFromDesign(plan.state, props.variations),
-              { mirrorBodyFill: plan.mirror },
+              { mirrorBodyFill: plan.mirror && fillMapping.bodyMirror },
             );
             entry.texture.needsUpdate = true;
             mat.map = entry.texture;
@@ -283,6 +289,7 @@ async function mountPreview(
     });
     const visibleIds = new Set((props.templates || []).map((item) => Number(item?.id)));
     const painted = new Set<string>();
+    const textured = new Set<string>();
     (props.surfaces || []).forEach((surface) => {
       if (surface.role !== 'print' || surface.templateId == null) return;
       if (painted.has(surface.materialName)) return;
@@ -332,8 +339,8 @@ async function mountPreview(
         size.height,
         bodyColourFromDesign(canvasState, props.variations),
         {
-          mirrorBodyFill: insidePrint,
-          transposeBodyFill: insidePrint,
+          mirrorBodyFill: insidePrint && fillMapping.insideMirror,
+          transposeBodyFill: insidePrint && fillMapping.insideTranspose,
           bodyFillState,
           template,
         },
@@ -359,6 +366,7 @@ async function mountPreview(
         bumpEntry.texture.colorSpace = THREE.NoColorSpace;
         bumpEntry.texture.needsUpdate = true;
       }
+      textured.add(surface.materialName);
       mats.forEach((mat) => {
         mat.map = entry.texture;
         if (bumpCtx) {
@@ -386,6 +394,9 @@ async function mountPreview(
         img.src = src;
       });
     });
+    if (!cylindricalPrints) {
+      paintUntexturedPrints(props, catalog, materials, textured, fillMapping, ensureTexture);
+    }
   }
 
   function dispose() {
@@ -416,6 +427,7 @@ async function mountPreview(
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
     prepareDegenerateUvMeshes(gltf.scene, THREE, getProps().surfaces, materials);
+    cylindricalPrints = sceneUsesCylindricalPrints(gltf.scene, THREE);
     tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
@@ -527,6 +539,72 @@ function prepareDegenerateUvMeshes(
     unwrapTriangleU(generated);
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(generated, 2));
   });
+}
+
+/**
+ * A print face with no selected template takes the outside band color.
+ * Closed wristbands skip this and keep the material that came with the file.
+ */
+function paintUntexturedPrints(
+  props: Omit<Props, 'modelUrl'>,
+  catalog: any[],
+  materials: Map<string, any[]>,
+  textured: Set<string>,
+  fillMapping: { insideMirror: boolean },
+  ensureTexture: (name: string, width: number, height: number) => TextureEntry,
+) {
+  const source = printFaceSource(
+    false,
+    props.surfaces,
+    props.templates,
+    catalog,
+    props.states,
+    props.activeTemplateId,
+  );
+  const state = source?.state || activeState(props);
+  const fill = bodyColourFromDesign(state, props.variations);
+  materials.forEach((mats, name) => {
+    if (textured.has(name) || !mats.length) return;
+    const inside = mirrorBodyFillOnSurface(name);
+    if (!inside && !/print|outside|front/i.test(name)) return;
+    const patterned = Boolean(state && source?.template && hasMultiColourBodyFill(state));
+    mats.forEach((mat) => {
+      mat.bumpMap = null;
+      if (patterned && source?.template && state) {
+        const area = printAreaFrame(source.template, 0);
+        const size = textureSize(area);
+        const entry = ensureTexture(`__open__${name}`, size.width, size.height);
+        const ctx = entry.canvas.getContext('2d');
+        if (!ctx) return;
+        drawBodyFillTexture(ctx, state, area, size.width, size.height, fill, {
+          mirrorBodyFill: inside && fillMapping.insideMirror,
+        });
+        entry.texture.needsUpdate = true;
+        mat.map = entry.texture;
+        if (mat.color) mat.color.set('#ffffff');
+      } else {
+        mat.map = null;
+        if (mat.color) mat.color.set(fill);
+      }
+      mat.needsUpdate = true;
+    });
+  });
+}
+
+function sceneUsesCylindricalPrints(root: any, THREE: any): boolean {
+  root.updateMatrixWorld?.(true);
+  let sawPrint = false;
+  let cylindrical = false;
+  root.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position || !obj.geometry?.attributes?.uv) return;
+    const names = meshMaterials(obj).map((mat) => mat?.name).filter(Boolean);
+    if (!names.some((name: string) => /print|outside|inside|front|back/i.test(name))) return;
+    sawPrint = true;
+    if (printUvsAreCylindrical(worldPositionReader(THREE, obj), uvReader(obj.geometry.attributes.uv)!)) {
+      cylindrical = true;
+    }
+  });
+  return sawPrint ? cylindrical : true;
 }
 
 function tuneInsidePrintDepth(root: any, surfaces: PreviewSurfaceBinding[]) {
