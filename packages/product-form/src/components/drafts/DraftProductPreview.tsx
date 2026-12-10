@@ -33,9 +33,9 @@ import {
   FLAT_PRINT_TEXTURE_MAX_EDGE,
   resolvePrintReliefSettings,
 } from '../../utils/printReliefBump';
-import { SLAP_BAND_PREVIEW_SHAPE } from '../../utils/previewShape';
+import { SLAP_BAND_PREVIEW_SHAPE, slapBandShowsInside } from '../../utils/previewShape';
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
-import { createSlapBandObject } from '../../utils/slapBandPreview';
+import { createSlapBandObject, slapBandCameraDirection } from '../../utils/slapBandPreview';
 import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
 import type { DraftCanvasState } from '../../utils/types';
 
@@ -199,8 +199,14 @@ async function mountPreview(
   const images = new Map<string, HTMLImageElement>();
   const pending = new Set<string>();
   let materials = new Map<string, any[]>();
-  let root: { scale: { y: number } } = { scale: { y: 1 } };
+  let root: any = { scale: { y: 1 } };
   let frameId = 0;
+
+  let shownInside: boolean | null = null;
+  let userMoved = false;
+  (controls as any).addEventListener('start', () => {
+    userMoved = true;
+  });
 
   function resize() {
     const width = Math.max(host.clientWidth, 1);
@@ -208,6 +214,14 @@ async function mountPreview(
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    if (
+      getProps().previewShape === SLAP_BAND_PREVIEW_SHAPE
+      && shownInside !== null
+      && !userMoved
+      && root?.isObject3D
+    ) {
+      frameSlapBand(THREE, root, camera, controls, shownInside);
+    }
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -399,6 +413,12 @@ async function mountPreview(
     });
     if (props.previewShape === SLAP_BAND_PREVIEW_SHAPE) {
       paintBareSlapFaces(props, catalog, materials, textured, ensureTexture);
+      const inside = slapInsideSelected(props);
+      if (inside !== shownInside) {
+        shownInside = inside;
+        userMoved = false;
+        frameSlapBand(THREE, root, camera, controls, inside);
+      }
     }
   }
 
@@ -428,8 +448,9 @@ async function mountPreview(
       scene.add(fill);
       prepareDegenerateUvMeshes(built.root, THREE, getProps().surfaces, materials);
       tuneInsidePrintDepth(built.root, getProps().surfaces);
-      frameSlapBand(THREE, built.root, camera, controls);
       resize();
+      shownInside = slapInsideSelected(getProps());
+      frameSlapBand(THREE, built.root, camera, controls, shownInside);
       return view;
     }
     const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
@@ -644,18 +665,37 @@ function collectMaterials(root: any) {
   return map;
 }
 
-/** Higher than the ring camera so the open tail and the outside message are both in frame. */
-function frameSlapBand(THREE: any, root: any, camera: any, controls: any) {
-  fitCamera(THREE, root, camera, controls);
-  const target = controls.target.clone();
-  const distance = camera.position.distanceTo(target);
-  camera.position.set(
-    target.x + distance * 0.2,
-    target.y + distance * 0.78,
-    target.z + distance * 0.92,
+function slapInsideSelected(props: Omit<Props, 'modelUrl'>): boolean {
+  return slapBandShowsInside(
+    [...(props.templates || []), ...(props.sizeTemplates || [])],
+    props.activeTemplateId,
   );
-  camera.lookAt(target);
-  controls.target.copy(target);
+}
+
+/** Fits the laid-out strip so the active face and its message are readable. */
+function frameSlapBand(THREE: any, root: any, camera: any, controls: any, showInside: boolean) {
+  root.updateMatrixWorld?.(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const fov = (camera.fov * Math.PI) / 180;
+  const aspect = camera.aspect > 0 ? camera.aspect : 1;
+  const halfAlong = Math.max(size.x, size.z, 0.001) / 2;
+  const halfAcross = Math.max(size.y, 0.001) / 2;
+  const distForLength = halfAlong / (Math.tan(fov / 2) * aspect);
+  const distForWidth = halfAcross / Math.tan(fov / 2);
+  const distance = Math.max(distForLength, distForWidth) * 1.28;
+  const dir = slapBandCameraDirection(showInside);
+  camera.position.set(
+    center.x + dir.x * distance,
+    center.y + dir.y * distance,
+    center.z + dir.z * distance,
+  );
+  camera.near = Math.max(distance / 100, 0.001);
+  camera.far = distance * 100;
+  camera.lookAt(center);
+  camera.updateProjectionMatrix();
+  controls.target.copy(center);
   controls.update();
 }
 

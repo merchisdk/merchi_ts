@@ -1,20 +1,20 @@
 /**
- * Procedural silicone slap band: a flat strip with rounded ends, coiled into a
- * gentle open spiral. Units in the mesh are meters so relief bump strength matches
- * the closed wristband glTF (about 60 mm across).
+ * Procedural silicone slap band: a strip with rounded ends, laid out flat.
+ * A few millimetres of bow keep it from looking like a rigid bar. Units in the
+ * mesh are meters so relief bump strength matches the closed wristband glTF.
  *
- * Print UVs follow the authored wristband model. Along the coil, outside u runs
- * opposite the inside and body u, and v = 0 is the top edge. The existing texture
- * pass (including inside mirror and transpose) then lands on the right face.
+ * The strip runs along X, the width along Y, and the outside face toward +Z.
+ * Outside u grows from the left tip to the right, so a message reads left to
+ * right from the default camera. Inside and rim u run the other way, which is
+ * what the existing inside mirror expects when that face is turned toward the camera.
+ * v = 0 is the top edge on every face.
  */
 
 export const SLAP_BAND_LENGTH_MM = 216;
 export const SLAP_BAND_WIDTH_MM = 26;
 export const SLAP_BAND_THICKNESS_MM = 3.2;
-/** Just over one turn, so the tail tucks inside and the strip is not a closed ring. */
-export const SLAP_BAND_TURNS = 1.32;
-/** How far the inner tail sits inside the outer loop, clear of the strip thickness. */
-export const SLAP_BAND_RADIAL_DROP_MM = 11;
+/** Rise of the center above the tips. Small enough that the strip still reads as flat. */
+export const SLAP_BAND_BOW_MM = 8;
 
 export const SLAP_BAND_MATERIALS = {
   body: 'Body',
@@ -28,12 +28,6 @@ const CAP_SEGMENTS = 12;
 const WIDTH_SEGMENTS = 8;
 const RIM_SEGMENTS = 6;
 
-/** Swing the open tail toward the camera without turning the message away. */
-const POSE_EXTRA_YAW = 0.22;
-/** A small tilt so the top edge and the inner tail both read. */
-const POSE_PITCH = -0.22;
-const HERO_S = 0.5;
-
 export interface SlapBandMesh {
   positions: Float32Array;
   normals: Float32Array;
@@ -45,15 +39,10 @@ export interface SlapBandGeometry {
   outside: SlapBandMesh;
   inside: SlapBandMesh;
   body: SlapBandMesh;
-  spineLengthMm: number;
-  turns: number;
-  outerRadiusMm: number;
-  innerRadiusMm: number;
-}
-
-export interface SlapBandBuildOptions {
-  /** Aim the coil at the default preview camera. Tests use the unposed mesh. */
-  pose?: boolean;
+  lengthMm: number;
+  widthMm: number;
+  thicknessMm: number;
+  bowMm: number;
 }
 
 interface Vec3 {
@@ -72,7 +61,6 @@ interface Frame {
   ox: number;
   oy: number;
   oz: number;
-  radius: number;
 }
 
 type ColumnKind = 'start' | 'spine' | 'end';
@@ -98,51 +86,16 @@ interface MeshArrays {
   indices: number[];
 }
 
-function spiralLengthMm(rStart: number, rEnd: number, theta: number): number {
-  const steps = 480;
-  const slope = (rEnd - rStart) / theta;
-  const dTheta = theta / steps;
-  let length = 0;
-  for (let step = 0; step < steps; step += 1) {
-    const radius = rStart + slope * (step + 0.5) * dTheta;
-    length += Math.hypot(radius, slope) * dTheta;
-  }
-  return length;
-}
-
-function solveSpiral(spineMm: number): { r0: number; r1: number; theta: number } {
-  const theta = SLAP_BAND_TURNS * Math.PI * 2;
-  const drop = SLAP_BAND_RADIAL_DROP_MM;
-  let low = drop + 4;
-  let high = 120;
-  for (let attempt = 0; attempt < 48; attempt += 1) {
-    const mid = (low + high) / 2;
-    const length = spiralLengthMm(mid, mid - drop, theta);
-    if (length > spineMm) high = mid;
-    else low = mid;
-  }
-  const r0 = (low + high) / 2;
-  return { r0, r1: r0 - drop, theta };
-}
-
-function frameAt(r0: number, r1: number, thetaMax: number, s: number): Frame {
-  const theta = s * thetaMax;
-  const radius = r0 + (r1 - r0) * s;
-  const slope = (r1 - r0) / thetaMax;
-  const x = radius * Math.cos(theta);
-  const z = radius * Math.sin(theta);
-  let tx = slope * Math.cos(theta) - radius * Math.sin(theta);
-  let tz = slope * Math.sin(theta) + radius * Math.cos(theta);
+/** s = 0 at the left cap center, s = 1 at the right. The center bows toward +Z. */
+function frameAt(s: number): Frame {
+  const spine = SLAP_BAND_LENGTH_MM - SLAP_BAND_WIDTH_MM;
+  const x = -spine / 2 + s * spine;
+  const z = SLAP_BAND_BOW_MM * Math.sin(Math.PI * s);
+  let tx = spine;
+  let tz = SLAP_BAND_BOW_MM * Math.PI * Math.cos(Math.PI * s);
   const tangentLen = Math.hypot(tx, tz) || 1;
   tx /= tangentLen;
   tz /= tangentLen;
-  let ox = tz;
-  let oz = -tx;
-  if (ox * x + oz * z < 0) {
-    ox = -ox;
-    oz = -oz;
-  }
-  const outLen = Math.hypot(ox, oz) || 1;
   return {
     px: x,
     py: 0,
@@ -150,19 +103,18 @@ function frameAt(r0: number, r1: number, thetaMax: number, s: number): Frame {
     tx,
     ty: 0,
     tz,
-    ox: ox / outLen,
+    ox: -tz,
     oy: 0,
-    oz: oz / outLen,
-    radius,
+    oz: tx,
   };
 }
 
-function stations(r0: number, r1: number, thetaMax: number): Station[] {
+function stations(): Station[] {
   const flatHalf = (SLAP_BAND_WIDTH_MM - SLAP_BAND_THICKNESS_MM) / 2;
   const spineMm = SLAP_BAND_LENGTH_MM - SLAP_BAND_WIDTH_MM;
   const flatLength = SLAP_BAND_LENGTH_MM - SLAP_BAND_THICKNESS_MM;
-  const start = frameAt(r0, r1, thetaMax, 0);
-  const end = frameAt(r0, r1, thetaMax, 1);
+  const start = frameAt(0);
+  const end = frameAt(1);
   const columns: Station[] = [];
 
   const push = (
@@ -205,7 +157,7 @@ function stations(r0: number, r1: number, thetaMax: number): Station[] {
 
   for (let step = 0; step <= SPINE_SEGMENTS; step += 1) {
     const along = step / SPINE_SEGMENTS;
-    const frame = frameAt(r0, r1, thetaMax, along);
+    const frame = frameAt(along);
     push('spine', { x: frame.px, y: 0, z: frame.pz }, frame, flatHalf, flatHalf + along * spineMm, false);
   }
 
@@ -231,8 +183,8 @@ function stations(r0: number, r1: number, thetaMax: number): Station[] {
 function faceUv(kind: 'outside' | 'inside' | 'body', s: number, lateral: number, flatHalf: number): [number, number] {
   const v = flatHalf > 0 ? 0.5 - lateral / (2 * flatHalf) : 0.5;
   const clampedV = Math.min(1, Math.max(0, v));
-  if (kind === 'outside') return [1 - s, clampedV];
-  return [s, clampedV];
+  if (kind === 'outside') return [s, clampedV];
+  return [1 - s, clampedV];
 }
 
 function addVertex(mesh: MeshArrays, point: Vec3, normal: Vec3, u: number, v: number): number {
@@ -414,47 +366,6 @@ function buildRim(
   return mesh;
 }
 
-function rotateY(v: Vec3, angle: number): Vec3 {
-  const cosine = Math.cos(angle);
-  const sine = Math.sin(angle);
-  return {
-    x: v.x * cosine + v.z * sine,
-    y: v.y,
-    z: -v.x * sine + v.z * cosine,
-  };
-}
-
-function rotateX(v: Vec3, angle: number): Vec3 {
-  const cosine = Math.cos(angle);
-  const sine = Math.sin(angle);
-  return {
-    x: v.x,
-    y: v.y * cosine - v.z * sine,
-    z: v.y * sine + v.z * cosine,
-  };
-}
-
-function poseAngle(r0: number, r1: number, thetaMax: number): number {
-  const hero = frameAt(r0, r1, thetaMax, HERO_S);
-  const facing = Math.atan2(hero.oz, hero.ox);
-  // Positive yaw was rotating the printed face away from the camera.
-  return facing - Math.PI / 2 + POSE_EXTRA_YAW;
-}
-
-function applyPose(mesh: MeshArrays, yaw: number, pitch: number) {
-  const turn = (x: number, y: number, z: number) => rotateX(rotateY({ x, y, z }, yaw), pitch);
-  for (let index = 0; index < mesh.positions.length; index += 3) {
-    const point = turn(mesh.positions[index], mesh.positions[index + 1], mesh.positions[index + 2]);
-    mesh.positions[index] = point.x;
-    mesh.positions[index + 1] = point.y;
-    mesh.positions[index + 2] = point.z;
-    const normal = turn(mesh.normals[index], mesh.normals[index + 1], mesh.normals[index + 2]);
-    mesh.normals[index] = normal.x;
-    mesh.normals[index + 1] = normal.y;
-    mesh.normals[index + 2] = normal.z;
-  }
-}
-
 function pack(mesh: MeshArrays): SlapBandMesh {
   return {
     positions: Float32Array.from(mesh.positions),
@@ -464,30 +375,22 @@ function pack(mesh: MeshArrays): SlapBandMesh {
   };
 }
 
-export function buildSlapBandGeometry(options: SlapBandBuildOptions = {}): SlapBandGeometry {
-  const spineLengthMm = SLAP_BAND_LENGTH_MM - SLAP_BAND_WIDTH_MM;
-  const { r0, r1, theta } = solveSpiral(spineLengthMm);
+export function buildSlapBandGeometry(): SlapBandGeometry {
   const flatHalf = (SLAP_BAND_WIDTH_MM - SLAP_BAND_THICKNESS_MM) / 2;
   const thick = SLAP_BAND_THICKNESS_MM;
-  const columns = stations(r0, r1, theta);
-  const start = frameAt(r0, r1, theta, 0);
-  const end = frameAt(r0, r1, theta, 1);
+  const columns = stations();
+  const start = frameAt(0);
+  const end = frameAt(1);
   const outside = buildFace(columns, 1, 'outside', flatHalf, thick);
   const inside = buildFace(columns, -1, 'inside', flatHalf, thick);
   const body = buildRim(columns, start, end, flatHalf, thick);
-  if (options.pose !== false) {
-    const yaw = poseAngle(r0, r1, theta);
-    applyPose(outside, yaw, POSE_PITCH);
-    applyPose(inside, yaw, POSE_PITCH);
-    applyPose(body, yaw, POSE_PITCH);
-  }
   return {
     outside: pack(outside),
     inside: pack(inside),
     body: pack(body),
-    spineLengthMm,
-    turns: SLAP_BAND_TURNS,
-    outerRadiusMm: r0,
-    innerRadiusMm: r1,
+    lengthMm: SLAP_BAND_LENGTH_MM,
+    widthMm: SLAP_BAND_WIDTH_MM,
+    thicknessMm: SLAP_BAND_THICKNESS_MM,
+    bowMm: SLAP_BAND_BOW_MM,
   };
 }

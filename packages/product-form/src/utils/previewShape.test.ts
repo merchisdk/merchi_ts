@@ -1,8 +1,10 @@
+import { slapBandCameraDirection } from './slapBandPreview';
 import {
   normalizePreviewShape,
   previewShapeFromTemplate,
   resolvePreviewShape,
   slapBandPreviewSurfaces,
+  slapBandShowsInside,
   SLAP_BAND_PREVIEW_SHAPE,
 } from './previewShape';
 
@@ -57,4 +59,20 @@ test('slap band surfaces reuse wristband material names and infer outside and in
     'Print_inside',
   ]);
   expect(wired.find((surface) => surface.materialName === 'Print_outside')?.templateId).toBe(81);
+});
+
+test('the inside template turns the laid out band over, and the outside camera stays in front', () => {
+  const templates = [
+    { id: 10, name: 'Outside' },
+    { id: 11, name: 'Inside' },
+  ];
+  expect(slapBandShowsInside(templates, 11)).toBe(true);
+  expect(slapBandShowsInside(templates, 10)).toBe(false);
+  expect(slapBandShowsInside(templates, null)).toBe(false);
+  const outside = slapBandCameraDirection(false);
+  const inside = slapBandCameraDirection(true);
+  expect(outside.z).toBeGreaterThan(0.9);
+  expect(inside.z).toBeLessThan(-0.9);
+  expect(outside.y).toBeGreaterThan(0);
+  expect(outside.y).toBeLessThan(0.35);
 });

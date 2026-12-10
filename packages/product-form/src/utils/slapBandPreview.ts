@@ -10,9 +10,21 @@ function geometryFromMesh(THREE: any, mesh: SlapBandMesh) {
 }
 
 /**
- * Silicone curl with the same material names as the closed wristband glTF, so the
- * existing surface bindings, band fills, and relief bump maps apply unchanged.
+ * Laid-out slap band with the same material names as the closed wristband glTF,
+ * so the existing surface bindings, band fills, and relief bump maps apply unchanged.
  */
+
+/** Slightly above the face, so the full message stays readable and the bow still shows. */
+const CAMERA_OFFSET = { x: 0.06, y: 0.18, z: 1 };
+
+export function slapBandCameraDirection(showInside: boolean) {
+  const side = showInside ? -1 : 1;
+  const x = CAMERA_OFFSET.x * side;
+  const y = CAMERA_OFFSET.y;
+  const z = CAMERA_OFFSET.z * side;
+  const length = Math.hypot(x, y, z) || 1;
+  return { x: x / length, y: y / length, z: z / length };
+}
 export function createSlapBandObject(THREE: any) {
   const data = buildSlapBandGeometry();
   const group = new THREE.Group();

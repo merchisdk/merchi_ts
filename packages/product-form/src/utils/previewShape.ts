@@ -43,6 +43,16 @@ function shapeFromMap(map: any): typeof SLAP_BAND_PREVIEW_SHAPE | null {
     || null;
 }
 
+/** True when the designer is editing the inside face, so the preview can turn it toward the camera. */
+export function slapBandShowsInside(
+  templates: any[] | null | undefined,
+  activeTemplateId?: number | null,
+): boolean {
+  if (activeTemplateId == null) return false;
+  const template = (templates || []).find((item) => Number(item?.id) === Number(activeTemplateId));
+  return faceKey(template?.name) === 'back';
+}
+
 export function previewShapeFromTemplate(template: any): typeof SLAP_BAND_PREVIEW_SHAPE | null {
   return shapeFromMap(template?.customisationMap || template?.customisation_map);
 }

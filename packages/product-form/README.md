@@ -324,7 +324,7 @@ Patch templates through the Merchi API on product draft templates (`customisatio
 
 ## Slap band 3D preview
 
-Closed silicone wristbands keep using the uploaded glTF (a ring). A slap band is a flat strip with rounded ends that curls into an open coil. The designer builds that coil in the browser when a product opts in. The same band colors, segmented and swirl fills, outside and inside draft templates, and printed or debossed relief are mapped onto the coil. Product ids are not hard-coded.
+Closed silicone wristbands keep using the uploaded glTF (a ring). A slap band is shown laid out flat: a 216 x 26 x 3.2 mm strip with rounded ends and a slight bow. The designer builds that strip in the browser when a product opts in. The same band colors, segmented and swirl fills, outside and inside draft templates, and printed or debossed relief are mapped onto it. Product ids are not hard-coded.
 
 Set this on any of the product's draft templates, inside `customisationMap`:
 
@@ -334,9 +334,9 @@ Set this on any of the product's draft templates, inside `customisationMap`:
 
 `preview.shape` set to `"slap_band"` is also accepted. The same words with spaces or hyphens work (`"slap band"`, `"silicone slap bracelet"`).
 
-Alternatively, name the product preview model `slap_band`. That wins even when the model file is still the closed wristband, and the coil is shown even when the product has no model file yet.
+Alternatively, name the product preview model `slap_band`. That wins even when the model file is still the closed wristband, and the flat strip is shown even when the product has no model file yet.
 
-Outside and Inside draft templates are matched by name to `Print_outside` and `Print_inside`. Surfaces already wired to `Body`, `Print_outside`, and `Print_inside` are reused, so a copied wristband preview wiring keeps working. The inside face is drawn only while the Inside template is selected (Inside message = Yes). With that option off, the inside of the coil stays the band color.
+Outside and Inside draft templates are matched by name to `Print_outside` and `Print_inside`. Surfaces already wired to `Body`, `Print_outside`, and `Print_inside` are reused, so a copied wristband preview wiring keeps working. The camera looks at the outside face, with the message readable. Selecting the Inside template turns the strip over so the inside face and its message are readable. Orbiting the preview still shows the other side. The inside face is drawn only while the Inside template is in the design (Inside message = Yes). With that option off, the inside stays the band color.
 
 Leave `previewShape` unset, and leave the preview model name as the glTF file name, for every closed ring.
 

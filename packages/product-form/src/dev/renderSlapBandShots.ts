@@ -19,7 +19,7 @@ import {
   FLAT_PRINT_TEXTURE_MAX_EDGE,
   resolvePrintReliefSettings,
 } from '../utils/printReliefBump';
-import { createSlapBandObject } from '../utils/slapBandPreview';
+import { createSlapBandObject, slapBandCameraDirection } from '../utils/slapBandPreview';
 import type { DraftCanvasState } from '../utils/types';
 
 type Face = 'outside' | 'inside';
@@ -273,23 +273,31 @@ function fitRing(root: any, camera: any) {
   camera.updateProjectionMatrix();
 }
 
-function fitCamera(root: any, camera: any, yaw = 0, pitch = 0) {
+function fitSlap(root: any, camera: any, showInside: boolean) {
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 0.001) * 0.62;
-  const distance = radius / Math.sin((camera.fov * Math.PI) / 360);
-  const raised = new THREE.Vector3(0.2, 0.78, 0.92).normalize().multiplyScalar(distance);
-  raised.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
-  if (pitch) raised.y += distance * pitch;
-  camera.position.copy(center).add(raised);
+  const fov = (camera.fov * Math.PI) / 180;
+  const aspect = camera.aspect > 0 ? camera.aspect : 1;
+  const halfAlong = Math.max(size.x, size.z, 0.001) / 2;
+  const halfAcross = Math.max(size.y, 0.001) / 2;
+  const distance = Math.max(
+    halfAlong / (Math.tan(fov / 2) * aspect),
+    halfAcross / Math.tan(fov / 2),
+  ) * 1.28;
+  const dir = slapBandCameraDirection(showInside);
+  camera.position.set(
+    center.x + dir.x * distance,
+    center.y + dir.y * distance,
+    center.z + dir.z * distance,
+  );
   camera.near = Math.max(distance / 100, 0.001);
   camera.far = distance * 100;
   camera.lookAt(center);
   camera.updateProjectionMatrix();
 }
 
-function stage(root: any, yaw = 0, pitch = 0, ring = false) {
+function stage(root: any, showInside = false, ring = false) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
   renderer.setSize(960, 720, false);
@@ -306,7 +314,7 @@ function stage(root: any, yaw = 0, pitch = 0, ring = false) {
   scene.add(fill);
   const camera = new THREE.PerspectiveCamera(32, 960 / 720, 0.01, 100);
   if (ring) fitRing(root, camera);
-  else fitCamera(root, camera, yaw, pitch);
+  else fitSlap(root, camera, showInside);
   renderer.render(scene, camera);
   return renderer.domElement;
 }
@@ -326,8 +334,7 @@ export interface Shot {
   id: string;
   title: string;
   note: string;
-  yaw?: number;
-  pitch?: number;
+  inside?: boolean;
   ring?: boolean;
   build: () => Promise<any>;
 }
@@ -347,7 +354,7 @@ export const SHOTS: Shot[] = [
   {
     id: 'after-printed-red',
     title: 'After: printed slap band',
-    note: 'Solid red, white outside message, on the open coil.',
+    note: 'Solid red, white outside message, laid out flat.',
     build: async () => {
       const { root } = createSlapBandObject(THREE);
       applyArt(root, solidArt('#d0122d', 'TEAM DAY', '#ffffff', false), null);
@@ -387,9 +394,8 @@ export const SHOTS: Shot[] = [
   {
     id: 'after-debossed-swirl-inside',
     title: 'After: debossed swirl and inside message',
-    note: 'Swirl outside, debossed outside message, and an inside message on the inner face.',
-    yaw: 2.35,
-    pitch: 0.35,
+    note: 'Inside face, with the inside message. The camera turns over when the Inside template is selected.',
+    inside: true,
     build: async () => {
       const { root } = createSlapBandObject(THREE);
       applyArt(
@@ -414,7 +420,7 @@ export const SHOTS: Shot[] = [
 
 export async function renderShot(shot: Shot): Promise<HTMLCanvasElement> {
   const root = await shot.build();
-  return stage(root, shot.yaw || 0, shot.pitch ?? 0, Boolean(shot.ring));
+  return stage(root, Boolean(shot.inside), Boolean(shot.ring));
 }
 
 async function main() {
