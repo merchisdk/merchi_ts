@@ -322,6 +322,24 @@ The face colour does not change to fake depth. Picked ink stays the picked ink, 
 
 Patch templates through the Merchi API on product draft templates (`customisationMap.fieldBindings`).
 
+## Slap band 3D preview
+
+Closed silicone wristbands keep using the uploaded glTF (a ring). A slap band is a flat strip with rounded ends that curls into an open coil. The designer builds that coil in the browser when a product opts in. The same band colors, segmented and swirl fills, outside and inside draft templates, and printed or debossed relief are mapped onto the coil. Product ids are not hard-coded.
+
+Set this on any of the product's draft templates, inside `customisationMap`:
+
+```json
+{ "previewShape": "slap_band" }
+```
+
+`preview.shape` set to `"slap_band"` is also accepted. The same words with spaces or hyphens work (`"slap band"`, `"silicone slap bracelet"`).
+
+Alternatively, name the product preview model `slap_band`. That wins even when the model file is still the closed wristband, and the coil is shown even when the product has no model file yet.
+
+Outside and Inside draft templates are matched by name to `Print_outside` and `Print_inside`. Surfaces already wired to `Body`, `Print_outside`, and `Print_inside` are reused, so a copied wristband preview wiring keeps working. The inside face is drawn only while the Inside template is selected (Inside message = Yes). With that option off, the inside of the coil stays the band color.
+
+Leave `previewShape` unset, and leave the preview model name as the glTF file name, for every closed ring.
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.

@@ -16,6 +16,7 @@ import {
   bodyFillModeForSurface,
   bodyFillRenderPlan,
   multiColourBodyFillStateForPrint,
+  printFaceSource,
   type PreviewSurfaceBinding,
 } from '../../utils/previewBandFill';
 import {
@@ -32,13 +33,21 @@ import {
   FLAT_PRINT_TEXTURE_MAX_EDGE,
   resolvePrintReliefSettings,
 } from '../../utils/printReliefBump';
+import { SLAP_BAND_PREVIEW_SHAPE } from '../../utils/previewShape';
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
+import { createSlapBandObject } from '../../utils/slapBandPreview';
+import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
 import type { DraftCanvasState } from '../../utils/types';
 
 export type { PreviewSurfaceBinding };
 
 interface Props {
   modelUrl: string;
+  /**
+   * `slap_band` builds the coiled strip instead of loading `modelUrl`.
+   * Omit it to keep the uploaded glTF, including the closed wristband.
+   */
+  previewShape?: string | null;
   surfaces: PreviewSurfaceBinding[];
   templates: any[];
   /** Every draft template, including sizes that are not selected. */
@@ -56,6 +65,7 @@ interface TextureEntry {
 
 export default function DraftProductPreview({
   modelUrl,
+  previewShape = null,
   surfaces,
   templates,
   sizeTemplates,
@@ -69,10 +79,10 @@ export default function DraftProductPreview({
   const resizeRef = useRef<() => void>(() => {});
   const [error, setError] = React.useState<string | null>(null);
   const latest = useRef({
-    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active, previewShape,
   });
   latest.current = {
-    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active, previewShape,
   };
 
   const signature = useMemo(() => JSON.stringify({
@@ -84,7 +94,7 @@ export default function DraftProductPreview({
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || !modelUrl) return undefined;
+    if (!host || (!modelUrl && previewShape !== SLAP_BAND_PREVIEW_SHAPE)) return undefined;
     let cancelled = false;
     let dispose = () => {};
     setError(null);
@@ -109,7 +119,7 @@ export default function DraftProductPreview({
       resizeRef.current = () => {};
       dispose();
     };
-  }, [modelUrl]);
+  }, [modelUrl, previewShape]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => redrawRef.current());
@@ -164,7 +174,6 @@ async function mountPreview(
   getProps: () => Omit<Props, 'modelUrl'>,
 ) {
   const THREE = await import('three');
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
 
   let disposed = false;
@@ -283,6 +292,7 @@ async function mountPreview(
     });
     const visibleIds = new Set((props.templates || []).map((item) => Number(item?.id)));
     const painted = new Set<string>();
+    const textured = new Set<string>();
     (props.surfaces || []).forEach((surface) => {
       if (surface.role !== 'print' || surface.templateId == null) return;
       if (painted.has(surface.materialName)) return;
@@ -359,6 +369,7 @@ async function mountPreview(
         bumpEntry.texture.colorSpace = THREE.NoColorSpace;
         bumpEntry.texture.needsUpdate = true;
       }
+      textured.add(surface.materialName);
       mats.forEach((mat) => {
         mat.map = entry.texture;
         if (bumpCtx) {
@@ -386,6 +397,9 @@ async function mountPreview(
         img.src = src;
       });
     });
+    if (props.previewShape === SLAP_BAND_PREVIEW_SHAPE) {
+      paintBareSlapFaces(props, catalog, materials, textured, ensureTexture);
+    }
   }
 
   function dispose() {
@@ -402,10 +416,26 @@ async function mountPreview(
   }
 
   try {
+    const view = { redraw, dispose, resize };
+    if (getProps().previewShape === SLAP_BAND_PREVIEW_SHAPE) {
+      if (disposed) return view;
+      const built = createSlapBandObject(THREE);
+      scene.add(built.root);
+      root = built.root;
+      materials = built.materials;
+      const fill = new THREE.DirectionalLight(0xffffff, 0.45);
+      fill.position.set(-3, 1.5, 2);
+      scene.add(fill);
+      prepareDegenerateUvMeshes(built.root, THREE, getProps().surfaces, materials);
+      tuneInsidePrintDepth(built.root, getProps().surfaces);
+      frameSlapBand(THREE, built.root, camera, controls);
+      resize();
+      return view;
+    }
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
     const response = await fetch(url);
     if (!response.ok) throw new Error('Could not load the 3D model');
     const buffer = await response.arrayBuffer();
-    const view = { redraw, dispose, resize };
     if (disposed) return view;
     const gltf = await new Promise<any>((resolve, reject) => {
       new GLTFLoader().parse(buffer, '', resolve, reject);
@@ -424,6 +454,54 @@ async function mountPreview(
     dispose();
     throw err;
   }
+}
+
+/** Silicone colour on a slap face that has no print template yet, such as inside text left off. */
+function paintBareSlapFaces(
+  props: Omit<Props, 'modelUrl'>,
+  catalog: any[],
+  materials: Map<string, any[]>,
+  textured: Set<string>,
+  ensureTexture: (name: string, width: number, height: number) => TextureEntry,
+) {
+  const source = printFaceSource(
+    false,
+    props.surfaces,
+    props.templates,
+    catalog,
+    props.states,
+    props.activeTemplateId,
+  );
+  const state = source?.state || activeState(props);
+  const fill = bodyColourFromDesign(state, props.variations);
+  ['Print_outside', 'Print_inside'].forEach((name) => {
+    if (textured.has(name)) return;
+    const mats = materials.get(name) || [];
+    if (!mats.length) return;
+    const inside = mirrorBodyFillOnSurface(name);
+    const patterned = Boolean(state && source?.template && hasMultiColourBodyFill(state));
+    mats.forEach((mat) => {
+      mat.bumpMap = null;
+      if (patterned && source?.template && state) {
+        const area = printAreaFrame(source.template, 0);
+        const size = textureSize(area);
+        const entry = ensureTexture(`__open__${name}`, size.width, size.height);
+        const ctx = entry.canvas.getContext('2d');
+        if (!ctx) return;
+        drawBodyFillTexture(ctx, state, area, size.width, size.height, fill, {
+          mirrorBodyFill: inside,
+          transposeBodyFill: inside,
+        });
+        entry.texture.needsUpdate = true;
+        mat.map = entry.texture;
+        if (mat.color) mat.color.set('#ffffff');
+      } else {
+        mat.map = null;
+        if (mat.color) mat.color.set(fill);
+      }
+      mat.needsUpdate = true;
+    });
+  });
 }
 
 async function nameMaterials(gltf: any) {
@@ -564,6 +642,21 @@ function collectMaterials(root: any) {
     });
   });
   return map;
+}
+
+/** Higher than the ring camera so the open tail and the outside message are both in frame. */
+function frameSlapBand(THREE: any, root: any, camera: any, controls: any) {
+  fitCamera(THREE, root, camera, controls);
+  const target = controls.target.clone();
+  const distance = camera.position.distanceTo(target);
+  camera.position.set(
+    target.x + distance * 0.2,
+    target.y + distance * 0.78,
+    target.z + distance * 0.92,
+  );
+  camera.lookAt(target);
+  controls.target.copy(target);
+  controls.update();
 }
 
 function fitCamera(THREE: any, root: any, camera: any, controls: any) {
