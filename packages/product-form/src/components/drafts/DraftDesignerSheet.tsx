@@ -81,11 +81,6 @@ import {
 import { colourPickerList } from '../../utils/colourRepeat';
 import { exportDraftPngs, templateImageSources } from '../../utils/draftExport';
 import { previewColourTemplates } from '../../utils/previewSize';
-import {
-  resolvePreviewShape,
-  slapBandPreviewSurfaces,
-  SLAP_BAND_PREVIEW_SHAPE,
-} from '../../utils/previewShape';
 import type { PreviewSurfaceBinding } from './DraftProductPreview';
 import { productAllowsAdditionalDesignObjects } from '../../utils/designerInputs';
 import {
@@ -354,19 +349,10 @@ export default function DraftDesignerSheet({
   );
   const previewModel = (product?.previewModels || [])[0];
   const previewModelUrl = templateImageSources({ file: previewModel?.file }, apiUrl)[0] || '';
-  const previewShape = useMemo(
-    () => resolvePreviewShape({
-      modelName: previewModel?.name,
-      templates: product?.draftTemplates || [],
-    }),
-    [previewModel?.name, product?.draftTemplates],
+  const previewSurfaces = useMemo(
+    () => surfaceBindings(previewModel),
+    [previewModel],
   );
-  const showProductPreview = Boolean(previewModelUrl) || previewShape === SLAP_BAND_PREVIEW_SHAPE;
-  const previewSurfaces = useMemo(() => {
-    const bound = surfaceBindings(previewModel);
-    if (previewShape !== SLAP_BAND_PREVIEW_SHAPE) return bound;
-    return slapBandPreviewSurfaces(bound, product?.draftTemplates || []);
-  }, [previewModel, previewShape, product?.draftTemplates]);
   const textureStates = useMemo(() => {
     const drafts = open && product?.id ? loadDrafts(product.id) : [];
     const variations = variationsForGroup(formValues, groupIndex);
@@ -1391,7 +1377,7 @@ export default function DraftDesignerSheet({
         ) : null}
 
         <div className='merchi-product-draft-sheet-body'>
-          {showProductPreview ? (
+          {previewModelUrl ? (
             <div className='merchi-product-draft-view-toggle' role='group' aria-label='Preview layout'>
               <button
                 type='button'
@@ -1422,7 +1408,7 @@ export default function DraftDesignerSheet({
           ) : null}
           <div
             ref={stageRef}
-            className={`merchi-product-draft-stage${showProductPreview && previewOpen ? ` has-preview is-${layout}${previewFirst ? ' is-preview-first' : ''}` : ''}`}
+            className={`merchi-product-draft-stage${previewModelUrl && previewOpen ? ` has-preview is-${layout}${previewFirst ? ' is-preview-first' : ''}` : ''}`}
           >
           <div className='merchi-product-draft-stage-pane is-design'>
           <DraftCanvasBoundary>
@@ -1458,7 +1444,7 @@ export default function DraftDesignerSheet({
             </React.Suspense>
           </DraftCanvasBoundary>
           </div>
-          {showProductPreview ? (
+          {previewModelUrl ? (
             <div
               ref={previewPaneRef}
               className={`merchi-product-draft-stage-pane is-preview${previewOpen ? '' : ' is-closed'}`}
@@ -1490,7 +1476,6 @@ export default function DraftDesignerSheet({
               >
                 <DraftProductPreview
                   modelUrl={previewModelUrl}
-                  previewShape={previewShape}
                   surfaces={previewSurfaces}
                   templates={templates}
                   sizeTemplates={product?.draftTemplates || templates}

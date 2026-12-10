@@ -322,23 +322,17 @@ The face colour does not change to fake depth. Picked ink stays the picked ink, 
 
 Patch templates through the Merchi API on product draft templates (`customisationMap.fieldBindings`).
 
-## Slap band 3D preview
+## 3D preview models
 
-Closed silicone wristbands keep using the uploaded glTF (a ring). A slap band is shown laid out flat: a 216 x 26 x 3.2 mm strip with rounded ends and a slight bow. The designer builds that strip in the browser when a product opts in. The same band colors, segmented and swirl fills, outside and inside draft templates, and printed or debossed relief are mapped onto it. Product ids are not hard-coded.
+A new product shape is a glTF uploaded on the product's preview model. The designer does not contain a shape for each product, so adding a slap band, a keyring, or any other form does not need a code release.
 
-Set this on any of the product's draft templates, inside `customisationMap`:
+Name the materials `Body`, `Print_outside`, and `Print_inside`, and bind those surfaces to the Outside and Inside draft templates the same way the silicone wristbands do. Model in meters. Point the outside face toward +Z and the width toward +Y so the existing camera, which frames the bounding box from the front, shows the whole face. Orbit the preview to see the inside.
 
-```json
-{ "previewShape": "slap_band" }
-```
+UV each print face so its template reads correctly when that face is toward you: left of the artwork on the left, top on the top. Give `Body` the same length-wise UV as `Print_outside` so the rim matches the outside color.
 
-`preview.shape` set to `"slap_band"` is also accepted. The same words with spaces or hyphens work (`"slap band"`, `"silicone slap bracelet"`).
+Print UVs that wrap around the model, like the closed wristband, keep the current fill: the inside pattern is turned to meet the outside, and a `Body` mesh with no usable UVs gets a cylindrical unwrap. An untextured print face on that kind of model keeps the material from the file. Every other model is painted from the UVs in the file. The inside band color is mirrored so it lines up with the outside, and the message itself is not mirrored. A print face with no selected template, such as the inside when Inside message is off, shows the outside band color.
 
-Alternatively, name the product preview model `slap_band`. That wins even when the model file is still the closed wristband, and the flat strip is shown even when the product has no model file yet.
-
-Outside and Inside draft templates are matched by name to `Print_outside` and `Print_inside`. Surfaces already wired to `Body`, `Print_outside`, and `Print_inside` are reused, so a copied wristband preview wiring keeps working. The camera looks at the outside face, with the message readable. Selecting the Inside template turns the strip over so the inside face and its message are readable. Orbiting the preview still shows the other side. The inside face is drawn only while the Inside template is in the design (Inside message = Yes). With that option off, the inside stays the band color.
-
-Leave `previewShape` unset, and leave the preview model name as the glTF file name, for every closed ring.
+`packages/product-form/scripts/build-slap-band-glb.ts` writes a laid-out silicone slap band (216 x 26 x 3.2 mm, rounded ends, a slight bow) with those material names. Upload that file as the product preview model. Nothing in the form selects it by product id.
 
 ## Contributing
 

@@ -1,13 +1,30 @@
+import { writeFileSync } from 'fs';
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+
+// Node has Blob but not FileReader, which GLTFExporter uses to finish a binary glTF.
+if (typeof FileReader === 'undefined') {
+  (globalThis as { FileReader?: unknown }).FileReader = class {
+    result: ArrayBuffer | string | null = null;
+    onloadend: (() => void) | null = null;
+    readAsArrayBuffer(blob: Blob) {
+      blob.arrayBuffer().then((buffer) => {
+        this.result = buffer;
+        this.onloadend?.();
+      });
+    }
+  };
+}
+
 /**
- * Procedural silicone slap band: a strip with rounded ends, laid out flat.
- * A few millimetres of bow keep it from looking like a rigid bar. Units in the
- * mesh are meters so relief bump strength matches the closed wristband glTF.
+ * Writes a laid-out silicone slap band glTF for upload as a Merchi preview model.
+ * Not part of the published package. Run from packages/product-form:
+ *   pnpm exec esbuild scripts/build-slap-band-glb.ts --bundle --platform=node --format=cjs --outfile=/tmp/build-slap-band.cjs
+ *   node /tmp/build-slap-band.cjs slap-band.glb
  *
- * The strip runs along X, the width along Y, and the outside face toward +Z.
- * Outside u grows from the left tip to the right, so a message reads left to
- * right from the default camera. Inside and rim u run the other way, which is
- * what the existing inside mirror expects when that face is turned toward the camera.
- * v = 0 is the top edge on every face.
+ * 216 x 26 x 3.2 mm, rounded ends, a slight bow. Materials are Body,
+ * Print_outside, and Print_inside. Outside faces +Z. Each print face's UV
+ * matches its template when that face is toward you. Body follows the outside.
  */
 
 export const SLAP_BAND_LENGTH_MM = 216;
@@ -183,8 +200,8 @@ function stations(): Station[] {
 function faceUv(kind: 'outside' | 'inside' | 'body', s: number, lateral: number, flatHalf: number): [number, number] {
   const v = flatHalf > 0 ? 0.5 - lateral / (2 * flatHalf) : 0.5;
   const clampedV = Math.min(1, Math.max(0, v));
-  if (kind === 'outside') return [s, clampedV];
-  return [1 - s, clampedV];
+  if (kind === 'inside') return [1 - s, clampedV];
+  return [s, clampedV];
 }
 
 function addVertex(mesh: MeshArrays, point: Vec3, normal: Vec3, u: number, v: number): number {
@@ -393,4 +410,43 @@ export function buildSlapBandGeometry(): SlapBandGeometry {
     thicknessMm: SLAP_BAND_THICKNESS_MM,
     bowMm: SLAP_BAND_BOW_MM,
   };
+}
+
+function meshFrom(data: SlapBandMesh, name: string, roughness: number) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs, 2));
+  geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  const material = new THREE.MeshStandardMaterial({
+    name,
+    color: '#ececef',
+    roughness,
+    metalness: 0.02,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  return mesh;
+}
+
+async function writeGlb(path: string) {
+  const data = buildSlapBandGeometry();
+  const group = new THREE.Group();
+  group.name = 'SlapBand';
+  group.add(meshFrom(data.outside, 'Print_outside', 0.4));
+  group.add(meshFrom(data.inside, 'Print_inside', 0.46));
+  group.add(meshFrom(data.body, 'Body', 0.5));
+  const exporter = new GLTFExporter();
+  const glb = await exporter.parseAsync(group, { binary: true });
+  writeFileSync(path, Buffer.from(glb as ArrayBuffer));
+}
+
+if (require.main === module) {
+  const path = process.argv[2] || 'slap-band.glb';
+  writeGlb(path).then(() => {
+    process.stdout.write(`${path}\n`);
+  }).catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.stack : error}\n`);
+    process.exitCode = 1;
+  });
 }

@@ -19,6 +19,8 @@ import {
   printFaceSource,
   type PreviewSurfaceBinding,
 } from '../../utils/previewBandFill';
+import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
+import { bandFillMapping, printUvsAreCylindrical } from '../../utils/previewModelMapping';
 import {
   bodyColourFromDesign,
   drawBodyFillTexture,
@@ -33,21 +35,13 @@ import {
   FLAT_PRINT_TEXTURE_MAX_EDGE,
   resolvePrintReliefSettings,
 } from '../../utils/printReliefBump';
-import { SLAP_BAND_PREVIEW_SHAPE, slapBandShowsInside } from '../../utils/previewShape';
 import { mirrorBodyFillOnSurface, previewScaleY, templateForSurface } from '../../utils/previewSize';
-import { createSlapBandObject, slapBandCameraDirection } from '../../utils/slapBandPreview';
-import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
 import type { DraftCanvasState } from '../../utils/types';
 
 export type { PreviewSurfaceBinding };
 
 interface Props {
   modelUrl: string;
-  /**
-   * `slap_band` builds the coiled strip instead of loading `modelUrl`.
-   * Omit it to keep the uploaded glTF, including the closed wristband.
-   */
-  previewShape?: string | null;
   surfaces: PreviewSurfaceBinding[];
   templates: any[];
   /** Every draft template, including sizes that are not selected. */
@@ -65,7 +59,6 @@ interface TextureEntry {
 
 export default function DraftProductPreview({
   modelUrl,
-  previewShape = null,
   surfaces,
   templates,
   sizeTemplates,
@@ -79,10 +72,10 @@ export default function DraftProductPreview({
   const resizeRef = useRef<() => void>(() => {});
   const [error, setError] = React.useState<string | null>(null);
   const latest = useRef({
-    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active, previewShape,
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
   });
   latest.current = {
-    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active, previewShape,
+    surfaces, templates, sizeTemplates, states, variations, activeTemplateId, active,
   };
 
   const signature = useMemo(() => JSON.stringify({
@@ -94,7 +87,7 @@ export default function DraftProductPreview({
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || (!modelUrl && previewShape !== SLAP_BAND_PREVIEW_SHAPE)) return undefined;
+    if (!host || !modelUrl) return undefined;
     let cancelled = false;
     let dispose = () => {};
     setError(null);
@@ -119,7 +112,7 @@ export default function DraftProductPreview({
       resizeRef.current = () => {};
       dispose();
     };
-  }, [modelUrl, previewShape]);
+  }, [modelUrl]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => redrawRef.current());
@@ -174,6 +167,7 @@ async function mountPreview(
   getProps: () => Omit<Props, 'modelUrl'>,
 ) {
   const THREE = await import('three');
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
   const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
 
   let disposed = false;
@@ -199,14 +193,10 @@ async function mountPreview(
   const images = new Map<string, HTMLImageElement>();
   const pending = new Set<string>();
   let materials = new Map<string, any[]>();
-  let root: any = { scale: { y: 1 } };
+  let root: { scale: { y: number } } = { scale: { y: 1 } };
   let frameId = 0;
-
-  let shownInside: boolean | null = null;
-  let userMoved = false;
-  (controls as any).addEventListener('start', () => {
-    userMoved = true;
-  });
+  // Closed bands keep the wristband fill until a loaded print mesh says otherwise.
+  let cylindricalPrints = true;
 
   function resize() {
     const width = Math.max(host.clientWidth, 1);
@@ -214,14 +204,6 @@ async function mountPreview(
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
-    if (
-      getProps().previewShape === SLAP_BAND_PREVIEW_SHAPE
-      && shownInside !== null
-      && !userMoved
-      && root?.isObject3D
-    ) {
-      frameSlapBand(THREE, root, camera, controls, shownInside);
-    }
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -263,6 +245,7 @@ async function mountPreview(
     const props = getProps();
     const catalog = props.sizeTemplates?.length ? props.sizeTemplates : props.templates;
     root.scale.y = previewScaleY(catalog, props.activeTemplateId, props.surfaces);
+    const fillMapping = bandFillMapping(cylindricalPrints);
     materials.forEach((mats, name) => {
       const surface = surfaceNamed(name);
       if (surface?.role !== 'body') return;
@@ -291,7 +274,7 @@ async function mountPreview(
               size.width,
               size.height,
               bodyColourFromDesign(plan.state, props.variations),
-              { mirrorBodyFill: plan.mirror },
+              { mirrorBodyFill: plan.mirror && fillMapping.bodyMirror },
             );
             entry.texture.needsUpdate = true;
             mat.map = entry.texture;
@@ -356,8 +339,8 @@ async function mountPreview(
         size.height,
         bodyColourFromDesign(canvasState, props.variations),
         {
-          mirrorBodyFill: insidePrint,
-          transposeBodyFill: insidePrint,
+          mirrorBodyFill: insidePrint && fillMapping.insideMirror,
+          transposeBodyFill: insidePrint && fillMapping.insideTranspose,
           bodyFillState,
           template,
         },
@@ -411,14 +394,8 @@ async function mountPreview(
         img.src = src;
       });
     });
-    if (props.previewShape === SLAP_BAND_PREVIEW_SHAPE) {
-      paintBareSlapFaces(props, catalog, materials, textured, ensureTexture);
-      const inside = slapInsideSelected(props);
-      if (inside !== shownInside) {
-        shownInside = inside;
-        userMoved = false;
-        frameSlapBand(THREE, root, camera, controls, inside);
-      }
+    if (!cylindricalPrints) {
+      paintUntexturedPrints(props, catalog, materials, textured, fillMapping, ensureTexture);
     }
   }
 
@@ -436,27 +413,10 @@ async function mountPreview(
   }
 
   try {
-    const view = { redraw, dispose, resize };
-    if (getProps().previewShape === SLAP_BAND_PREVIEW_SHAPE) {
-      if (disposed) return view;
-      const built = createSlapBandObject(THREE);
-      scene.add(built.root);
-      root = built.root;
-      materials = built.materials;
-      const fill = new THREE.DirectionalLight(0xffffff, 0.45);
-      fill.position.set(-3, 1.5, 2);
-      scene.add(fill);
-      prepareDegenerateUvMeshes(built.root, THREE, getProps().surfaces, materials);
-      tuneInsidePrintDepth(built.root, getProps().surfaces);
-      resize();
-      shownInside = slapInsideSelected(getProps());
-      frameSlapBand(THREE, built.root, camera, controls, shownInside);
-      return view;
-    }
-    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
     const response = await fetch(url);
     if (!response.ok) throw new Error('Could not load the 3D model');
     const buffer = await response.arrayBuffer();
+    const view = { redraw, dispose, resize };
     if (disposed) return view;
     const gltf = await new Promise<any>((resolve, reject) => {
       new GLTFLoader().parse(buffer, '', resolve, reject);
@@ -467,6 +427,7 @@ async function mountPreview(
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
     prepareDegenerateUvMeshes(gltf.scene, THREE, getProps().surfaces, materials);
+    cylindricalPrints = sceneUsesCylindricalPrints(gltf.scene, THREE);
     tuneInsidePrintDepth(gltf.scene, getProps().surfaces);
     fitCamera(THREE, gltf.scene, camera, controls);
     resize();
@@ -475,54 +436,6 @@ async function mountPreview(
     dispose();
     throw err;
   }
-}
-
-/** Silicone colour on a slap face that has no print template yet, such as inside text left off. */
-function paintBareSlapFaces(
-  props: Omit<Props, 'modelUrl'>,
-  catalog: any[],
-  materials: Map<string, any[]>,
-  textured: Set<string>,
-  ensureTexture: (name: string, width: number, height: number) => TextureEntry,
-) {
-  const source = printFaceSource(
-    false,
-    props.surfaces,
-    props.templates,
-    catalog,
-    props.states,
-    props.activeTemplateId,
-  );
-  const state = source?.state || activeState(props);
-  const fill = bodyColourFromDesign(state, props.variations);
-  ['Print_outside', 'Print_inside'].forEach((name) => {
-    if (textured.has(name)) return;
-    const mats = materials.get(name) || [];
-    if (!mats.length) return;
-    const inside = mirrorBodyFillOnSurface(name);
-    const patterned = Boolean(state && source?.template && hasMultiColourBodyFill(state));
-    mats.forEach((mat) => {
-      mat.bumpMap = null;
-      if (patterned && source?.template && state) {
-        const area = printAreaFrame(source.template, 0);
-        const size = textureSize(area);
-        const entry = ensureTexture(`__open__${name}`, size.width, size.height);
-        const ctx = entry.canvas.getContext('2d');
-        if (!ctx) return;
-        drawBodyFillTexture(ctx, state, area, size.width, size.height, fill, {
-          mirrorBodyFill: inside,
-          transposeBodyFill: inside,
-        });
-        entry.texture.needsUpdate = true;
-        mat.map = entry.texture;
-        if (mat.color) mat.color.set('#ffffff');
-      } else {
-        mat.map = null;
-        if (mat.color) mat.color.set(fill);
-      }
-      mat.needsUpdate = true;
-    });
-  });
 }
 
 async function nameMaterials(gltf: any) {
@@ -628,6 +541,72 @@ function prepareDegenerateUvMeshes(
   });
 }
 
+/**
+ * A print face with no selected template takes the outside band color.
+ * Closed wristbands skip this and keep the material that came with the file.
+ */
+function paintUntexturedPrints(
+  props: Omit<Props, 'modelUrl'>,
+  catalog: any[],
+  materials: Map<string, any[]>,
+  textured: Set<string>,
+  fillMapping: { insideMirror: boolean },
+  ensureTexture: (name: string, width: number, height: number) => TextureEntry,
+) {
+  const source = printFaceSource(
+    false,
+    props.surfaces,
+    props.templates,
+    catalog,
+    props.states,
+    props.activeTemplateId,
+  );
+  const state = source?.state || activeState(props);
+  const fill = bodyColourFromDesign(state, props.variations);
+  materials.forEach((mats, name) => {
+    if (textured.has(name) || !mats.length) return;
+    const inside = mirrorBodyFillOnSurface(name);
+    if (!inside && !/print|outside|front/i.test(name)) return;
+    const patterned = Boolean(state && source?.template && hasMultiColourBodyFill(state));
+    mats.forEach((mat) => {
+      mat.bumpMap = null;
+      if (patterned && source?.template && state) {
+        const area = printAreaFrame(source.template, 0);
+        const size = textureSize(area);
+        const entry = ensureTexture(`__open__${name}`, size.width, size.height);
+        const ctx = entry.canvas.getContext('2d');
+        if (!ctx) return;
+        drawBodyFillTexture(ctx, state, area, size.width, size.height, fill, {
+          mirrorBodyFill: inside && fillMapping.insideMirror,
+        });
+        entry.texture.needsUpdate = true;
+        mat.map = entry.texture;
+        if (mat.color) mat.color.set('#ffffff');
+      } else {
+        mat.map = null;
+        if (mat.color) mat.color.set(fill);
+      }
+      mat.needsUpdate = true;
+    });
+  });
+}
+
+function sceneUsesCylindricalPrints(root: any, THREE: any): boolean {
+  root.updateMatrixWorld?.(true);
+  let sawPrint = false;
+  let cylindrical = false;
+  root.traverse((obj: any) => {
+    if (!obj.isMesh || !obj.geometry?.attributes?.position || !obj.geometry?.attributes?.uv) return;
+    const names = meshMaterials(obj).map((mat) => mat?.name).filter(Boolean);
+    if (!names.some((name: string) => /print|outside|inside|front|back/i.test(name))) return;
+    sawPrint = true;
+    if (printUvsAreCylindrical(worldPositionReader(THREE, obj), uvReader(obj.geometry.attributes.uv)!)) {
+      cylindrical = true;
+    }
+  });
+  return sawPrint ? cylindrical : true;
+}
+
 function tuneInsidePrintDepth(root: any, surfaces: PreviewSurfaceBinding[]) {
   const inside = new Set(
     (surfaces || [])
@@ -663,40 +642,6 @@ function collectMaterials(root: any) {
     });
   });
   return map;
-}
-
-function slapInsideSelected(props: Omit<Props, 'modelUrl'>): boolean {
-  return slapBandShowsInside(
-    [...(props.templates || []), ...(props.sizeTemplates || [])],
-    props.activeTemplateId,
-  );
-}
-
-/** Fits the laid-out strip so the active face and its message are readable. */
-function frameSlapBand(THREE: any, root: any, camera: any, controls: any, showInside: boolean) {
-  root.updateMatrixWorld?.(true);
-  const box = new THREE.Box3().setFromObject(root);
-  const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const fov = (camera.fov * Math.PI) / 180;
-  const aspect = camera.aspect > 0 ? camera.aspect : 1;
-  const halfAlong = Math.max(size.x, size.z, 0.001) / 2;
-  const halfAcross = Math.max(size.y, 0.001) / 2;
-  const distForLength = halfAlong / (Math.tan(fov / 2) * aspect);
-  const distForWidth = halfAcross / Math.tan(fov / 2);
-  const distance = Math.max(distForLength, distForWidth) * 1.28;
-  const dir = slapBandCameraDirection(showInside);
-  camera.position.set(
-    center.x + dir.x * distance,
-    center.y + dir.y * distance,
-    center.z + dir.z * distance,
-  );
-  camera.near = Math.max(distance / 100, 0.001);
-  camera.far = distance * 100;
-  camera.lookAt(center);
-  camera.updateProjectionMatrix();
-  controls.target.copy(center);
-  controls.update();
 }
 
 function fitCamera(THREE: any, root: any, camera: any, controls: any) {
