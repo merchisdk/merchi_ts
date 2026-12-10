@@ -17,6 +17,11 @@ import {
 } from '../src/utils/bodyCylinderUv';
 import { hasMultiColourBodyFill } from '../src/utils/draftTemplates';
 import { bandFillMapping, printUvsAreCylindrical, type BandFillMapping } from '../src/utils/previewModelMapping';
+import {
+  PREVIEW_VIEW_OFFSET,
+  legacyPreviewDistance,
+  previewCameraDistance,
+} from '../src/utils/previewFraming';
 import { mirrorBodyFillOnSurface } from '../src/utils/previewSize';
 import {
   bodyColourFromDesign,
@@ -363,17 +368,30 @@ function modelIsCylindrical(root: any): boolean {
   return sawPrint ? cylindrical : true;
 }
 
-function fitCamera(root: any, camera: any, back = false) {
+function fitCamera(root: any, camera: any, back = false, legacy = false) {
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 0.001) * 0.5;
-  const distance = radius / Math.sin((camera.fov * Math.PI) / 360);
+  const points: Array<{ x: number; y: number; z: number }> = [];
+  root.traverse((obj: any) => {
+    const attr = obj?.isMesh ? obj.geometry?.attributes?.position : null;
+    if (!attr?.count) return;
+    const point = new THREE.Vector3();
+    for (let index = 0; index < attr.count; index += 1) {
+      point.fromBufferAttribute(attr, index).applyMatrix4(obj.matrixWorld);
+      points.push({ x: point.x, y: point.y, z: point.z });
+    }
+  });
+  const boxSize = { x: size.x, y: size.y, z: size.z };
+  const boxCenter = { x: center.x, y: center.y, z: center.z };
+  const distance = legacy
+    ? legacyPreviewDistance(boxSize, camera.fov)
+    : previewCameraDistance(points, boxCenter, boxSize, camera.fov, camera.aspect);
   const side = back ? -1 : 1;
   camera.position.set(
-    center.x + distance * 0.35 * side,
-    center.y + distance * 0.2,
-    center.z + distance * side,
+    center.x + distance * PREVIEW_VIEW_OFFSET.x * side,
+    center.y + distance * PREVIEW_VIEW_OFFSET.y,
+    center.z + distance * PREVIEW_VIEW_OFFSET.z * side,
   );
   camera.near = Math.max(distance / 100, 0.01);
   camera.far = distance * 100;
@@ -381,10 +399,10 @@ function fitCamera(root: any, camera: any, back = false) {
   camera.updateProjectionMatrix();
 }
 
-function stage(root: any, back = false) {
+function stage(root: any, back = false, width = 960, height = 720, legacy = false) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);
-  renderer.setSize(960, 720, false);
+  renderer.setSize(width, height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#f3f4f6');
@@ -396,8 +414,8 @@ function stage(root: any, back = false) {
   const fill = new THREE.DirectionalLight(0xffffff, 0.45);
   fill.position.set(-3, 1.4, 2);
   scene.add(fill);
-  const camera = new THREE.PerspectiveCamera(35, 960 / 720, 0.01, 100);
-  fitCamera(root, camera, back);
+  const camera = new THREE.PerspectiveCamera(35, width / height, 0.01, 100);
+  fitCamera(root, camera, back, legacy);
   renderer.render(scene, camera);
   return renderer.domElement;
 }
@@ -420,12 +438,16 @@ interface Shot {
   url: string;
   back?: boolean;
   forceCylindrical?: boolean;
+  legacyCamera?: boolean;
+  width?: number;
+  height?: number;
   outside: Art;
   inside: Art | null;
 }
 
 const RING = './band-fixed.glb';
 const SLAP = './slap-band.glb';
+const SEGMENTS = ['#2563eb', '#22c55e', '#84cc16'];
 
 export const SHOTS: Shot[] = [
   {
@@ -487,6 +509,38 @@ export const SHOTS: Shot[] = [
     inside: solidArt('#f8fafc', 'INSIDE', '#12315c', false),
   },
   {
+    id: 'slap-frame-before',
+    title: 'Tall pane, previous camera',
+    note: 'Side-by-side aspect. The historical distance clips the strip.',
+    url: SLAP,
+    legacyCamera: true,
+    width: 520,
+    height: 780,
+    outside: segmentedArt(SEGMENTS, 'THIS IS GOOD', '#ec4899'),
+    inside: null,
+  },
+  {
+    id: 'slap-frame-after',
+    title: 'Tall pane, fitted camera',
+    note: 'Same pane. The camera moves back until the mesh fits.',
+    url: SLAP,
+    width: 520,
+    height: 780,
+    outside: segmentedArt(SEGMENTS, 'THIS IS GOOD', '#ec4899'),
+    inside: null,
+  },
+  {
+    id: 'slap-segment-inside',
+    title: 'Inside face, segmented',
+    note: 'Turned over. The message reads, and the segments continue onto the rim.',
+    url: SLAP,
+    back: true,
+    outside: segmentedArt(SEGMENTS, 'OUTSIDE', '#111111'),
+    inside: segmentedArt(SEGMENTS, 'THIS IS GOOD', '#ec4899'),
+    width: 960,
+    height: 420,
+  },
+  {
     id: 'slap-glow',
     title: 'Slap band, glow',
     note: 'Glow green band with a dark printed message.',
@@ -500,7 +554,13 @@ export async function renderShot(shot: Shot): Promise<HTMLCanvasElement> {
   const root = await loadModel(shot.url);
   const cylindrical = shot.forceCylindrical ?? modelIsCylindrical(root);
   applyArt(root, shot.outside, shot.inside, bandFillMapping(cylindrical), !cylindrical);
-  return stage(root, Boolean(shot.back));
+  return stage(
+    root,
+    Boolean(shot.back),
+    shot.width || 960,
+    shot.height || 720,
+    Boolean(shot.legacyCamera),
+  );
 }
 
 async function main() {

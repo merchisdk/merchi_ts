@@ -99,6 +99,40 @@ export function bodyFillRenderPlan(
   return { kind: 'texture', ...source, mirror: true };
 }
 
+/**
+ * Segment and swirl fills belong to the silicone, not one print face.
+ * Prefer the outside design. If that face is a single colour and another
+ * face carries the pattern, use the pattern so the body and the other face
+ * match. Closed wristbands do not call this.
+ */
+export function sharedMultiColourFill(
+  surfaces: PreviewSurfaceBinding[],
+  templates: any[],
+  catalog: any[],
+  states: Record<string, DraftCanvasState | undefined>,
+  activeTemplateId: number | null | undefined,
+): { template: any; state: DraftCanvasState } | null {
+  const outside = printFaceSource(
+    false,
+    surfaces,
+    templates,
+    catalog,
+    states,
+    activeTemplateId,
+  );
+  if (outside && hasMultiColourBodyFill(outside.state)) return outside;
+  const inside = printFaceSource(
+    true,
+    surfaces,
+    templates,
+    catalog,
+    states,
+    activeTemplateId,
+  );
+  if (inside && hasMultiColourBodyFill(inside.state)) return inside;
+  return null;
+}
+
 export function bodyFillModeForSurface(surface?: PreviewSurfaceBinding): BodyFillMode | 'auto' {
   const raw = surface?.bodyFill
     ?? (surface as { body_fill?: string } | undefined)?.body_fill;
