@@ -17,10 +17,12 @@ import {
   bodyFillRenderPlan,
   multiColourBodyFillStateForPrint,
   printFaceSource,
+  sharedMultiColourFill,
   type PreviewSurfaceBinding,
 } from '../../utils/previewBandFill';
 import { hasMultiColourBodyFill } from '../../utils/draftTemplates';
 import { bandFillMapping, printUvsAreCylindrical } from '../../utils/previewModelMapping';
+import { PREVIEW_VIEW_OFFSET, previewCameraDistance } from '../../utils/previewFraming';
 import {
   bodyColourFromDesign,
   drawBodyFillTexture,
@@ -197,6 +199,8 @@ async function mountPreview(
   let frameId = 0;
   // Closed bands keep the wristband fill until a loaded print mesh says otherwise.
   let cylindricalPrints = true;
+  let previewRoot: any = null;
+  let framedAspect = -1;
 
   function resize() {
     const width = Math.max(host.clientWidth, 1);
@@ -204,6 +208,10 @@ async function mountPreview(
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    if (previewRoot && Math.abs(camera.aspect - framedAspect) > 0.001) {
+      fitCamera(THREE, previewRoot, camera, controls);
+      framedAspect = camera.aspect;
+    }
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -246,6 +254,13 @@ async function mountPreview(
     const catalog = props.sizeTemplates?.length ? props.sizeTemplates : props.templates;
     root.scale.y = previewScaleY(catalog, props.activeTemplateId, props.surfaces);
     const fillMapping = bandFillMapping(cylindricalPrints);
+    const sharedFill = cylindricalPrints ? null : sharedMultiColourFill(
+      props.surfaces,
+      props.templates,
+      catalog,
+      props.states,
+      props.activeTemplateId,
+    );
     materials.forEach((mats, name) => {
       const surface = surfaceNamed(name);
       if (surface?.role !== 'body') return;
@@ -260,27 +275,34 @@ async function mountPreview(
         activeState(props),
       );
       const textureKey = `__body__${name}`;
+      const bodyPattern = plan.kind === 'texture'
+        ? plan
+        : (!cylindricalPrints && sharedFill ? { ...sharedFill, mirror: false } : null);
       mats.forEach((mat) => {
-        if (plan.kind === 'texture') {
-          const area = printAreaFrame(plan.template, 0);
+        if (bodyPattern) {
+          const area = printAreaFrame(bodyPattern.template, 0);
           const size = textureSize(area);
           const entry = ensureTexture(textureKey, size.width, size.height);
           const ctx = entry.canvas.getContext('2d');
           if (ctx) {
             drawBodyFillTexture(
               ctx,
-              plan.state,
+              bodyPattern.state,
               area,
               size.width,
               size.height,
-              bodyColourFromDesign(plan.state, props.variations),
-              { mirrorBodyFill: plan.mirror && fillMapping.bodyMirror },
+              bodyColourFromDesign(bodyPattern.state, props.variations),
+              {
+                mirrorBodyFill: plan.kind === 'texture'
+                  ? plan.mirror && fillMapping.bodyMirror
+                  : false,
+              },
             );
             entry.texture.needsUpdate = true;
             mat.map = entry.texture;
             if (mat.color) mat.color.set('#ffffff');
           }
-        } else {
+        } else if (plan.kind === 'flat') {
           mat.map = null;
           if (mat.color) mat.color.set(plan.fill);
         }
@@ -321,7 +343,7 @@ async function mountPreview(
       const ctx = entry.canvas.getContext('2d');
       if (!ctx) return;
       const insidePrint = mirrorBodyFillOnSurface(surface.materialName);
-      const bodyFillState = multiColourBodyFillStateForPrint(
+      let bodyFillState = multiColourBodyFillStateForPrint(
         surface.materialName,
         props.surfaces,
         props.templates,
@@ -330,6 +352,9 @@ async function mountPreview(
         props.activeTemplateId,
         canvasState,
       );
+      if (!cylindricalPrints && sharedFill && !hasMultiColourBodyFill(bodyFillState)) {
+        bodyFillState = sharedFill.state;
+      }
       drawPrintTexture(
         ctx,
         canvasState,
@@ -395,7 +420,15 @@ async function mountPreview(
       });
     });
     if (!cylindricalPrints) {
-      paintUntexturedPrints(props, catalog, materials, textured, fillMapping, ensureTexture);
+      paintUntexturedPrints(
+        props,
+        catalog,
+        materials,
+        textured,
+        fillMapping,
+        ensureTexture,
+        sharedFill,
+      );
     }
   }
 
@@ -424,6 +457,7 @@ async function mountPreview(
     if (disposed) return view;
     scene.add(gltf.scene);
     root = gltf.scene;
+    previewRoot = gltf.scene;
     await nameMaterials(gltf);
     materials = collectMaterials(gltf.scene);
     prepareDegenerateUvMeshes(gltf.scene, THREE, getProps().surfaces, materials);
@@ -552,6 +586,7 @@ function paintUntexturedPrints(
   textured: Set<string>,
   fillMapping: { insideMirror: boolean },
   ensureTexture: (name: string, width: number, height: number) => TextureEntry,
+  sharedFill: { template: any; state: DraftCanvasState } | null,
 ) {
   const source = printFaceSource(
     false,
@@ -562,21 +597,23 @@ function paintUntexturedPrints(
     props.activeTemplateId,
   );
   const state = source?.state || activeState(props);
-  const fill = bodyColourFromDesign(state, props.variations);
+  const pattern = state && source?.template && hasMultiColourBodyFill(state)
+    ? { template: source.template, state }
+    : sharedFill;
+  const fill = bodyColourFromDesign(pattern?.state || state, props.variations);
   materials.forEach((mats, name) => {
     if (textured.has(name) || !mats.length) return;
     const inside = mirrorBodyFillOnSurface(name);
     if (!inside && !/print|outside|front/i.test(name)) return;
-    const patterned = Boolean(state && source?.template && hasMultiColourBodyFill(state));
     mats.forEach((mat) => {
       mat.bumpMap = null;
-      if (patterned && source?.template && state) {
-        const area = printAreaFrame(source.template, 0);
+      if (pattern?.template && pattern.state) {
+        const area = printAreaFrame(pattern.template, 0);
         const size = textureSize(area);
         const entry = ensureTexture(`__open__${name}`, size.width, size.height);
         const ctx = entry.canvas.getContext('2d');
         if (!ctx) return;
-        drawBodyFillTexture(ctx, state, area, size.width, size.height, fill, {
+        drawBodyFillTexture(ctx, pattern.state, area, size.width, size.height, fill, {
           mirrorBodyFill: inside && fillMapping.insideMirror,
         });
         entry.texture.needsUpdate = true;
@@ -648,12 +685,27 @@ function fitCamera(THREE: any, root: any, camera: any, controls: any) {
   const box = new THREE.Box3().setFromObject(root);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.x, size.y, size.z, 0.001) * 0.5;
-  const distance = radius / Math.sin((camera.fov * Math.PI) / 360);
+  const points: Array<{ x: number; y: number; z: number }> = [];
+  root.traverse?.((obj: any) => {
+    const attr = obj?.isMesh ? obj.geometry?.attributes?.position : null;
+    if (!attr?.count) return;
+    const point = new THREE.Vector3();
+    for (let index = 0; index < attr.count; index += 1) {
+      point.fromBufferAttribute(attr, index).applyMatrix4(obj.matrixWorld);
+      points.push({ x: point.x, y: point.y, z: point.z });
+    }
+  });
+  const distance = previewCameraDistance(
+    points,
+    { x: center.x, y: center.y, z: center.z },
+    { x: size.x, y: size.y, z: size.z },
+    camera.fov,
+    camera.aspect,
+  );
   camera.position.set(
-    center.x + distance * 0.35,
-    center.y + distance * 0.2,
-    center.z + distance,
+    center.x + distance * PREVIEW_VIEW_OFFSET.x,
+    center.y + distance * PREVIEW_VIEW_OFFSET.y,
+    center.z + distance * PREVIEW_VIEW_OFFSET.z,
   );
   camera.near = Math.max(distance / 100, 0.01);
   camera.far = distance * 100;

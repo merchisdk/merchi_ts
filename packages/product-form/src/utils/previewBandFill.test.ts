@@ -4,6 +4,7 @@ import {
   bodyFillRenderPlan,
   multiColourBodyFillStateForPrint,
   parseBodyFillMode,
+  sharedMultiColourFill,
 } from './previewBandFill';
 
 const segmented: DraftCanvasState = {
@@ -69,6 +70,46 @@ test('auto uses outside pattern texture when outside is multi-colour', () => {
     expect(plan.state).toBe(segmented);
     expect(plan.mirror).toBe(true);
   }
+});
+
+test('shared fill uses the inside pattern when the outside face is a single colour', () => {
+  const singleOutside: DraftCanvasState = {
+    width: 800,
+    height: 200,
+    objects: [{
+      id: 'one',
+      type: 'rect',
+      artworkRole: 'body_colour_fill',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 200,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      fill: '#aabbcc',
+    }],
+  };
+  const found = sharedMultiColourFill(
+    surfaces,
+    templates,
+    templates,
+    { 10: singleOutside, 11: segmented },
+    11,
+  );
+  expect(found?.state).toBe(segmented);
+});
+
+test('shared fill prefers the outside pattern when both faces are segmented', () => {
+  const found = sharedMultiColourFill(
+    surfaces,
+    templates,
+    templates,
+    { 10: segmented, 11: segmented },
+    11,
+  );
+  expect(found?.state).toBe(segmented);
+  expect(found?.template).toBe(templates[0]);
 });
 
 test('auto falls back to flat when outside is single colour', () => {
