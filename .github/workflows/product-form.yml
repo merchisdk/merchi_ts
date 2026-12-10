@@ -20,7 +20,9 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04, and that image's apt lists omit the Ubuntu archive,
+    # so libcairo cannot be installed. Stay on 24.04 until that image works.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
