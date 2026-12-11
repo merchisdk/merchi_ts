@@ -70,3 +70,51 @@ describe("embedded Chromium bridge errors", () => {
     })).toBe(false);
   });
 });
+
+describe("Meta Android navigation logger", () => {
+  const message = "Error invoking postMessage: Java object is gone";
+  const bridgeFrame = "iabjs://navigation_performance_logger_android";
+
+  function bridgeError(lastFrame = `    at ${bridgeFrame}:1:20760`): Error {
+    const error = new Error(message);
+    error.stack = [
+      `Error: ${message}`,
+      `    at sendDataToNative (${bridgeFrame}:1:11722)`,
+      lastFrame,
+    ].join("\n");
+    return error;
+  }
+
+  it("does not report a window error from the injected navigation logger", () => {
+    const transport = vi.fn();
+    const reporter = createFrontendErrorReporter({
+      endpoint: "https://collector.example", application: "store", enabled: true, transport,
+    });
+    const uninstall = installGlobalErrorHandlers(reporter);
+    try {
+      window.dispatchEvent(new ErrorEvent("error", { error: bridgeError() }));
+      expect(transport).not.toHaveBeenCalled();
+
+      window.dispatchEvent(new ErrorEvent("error", {
+        error: bridgeError("    at finishCheckout (https://shop.example/checkout.js:1:102)"),
+      }));
+      expect(transport).toHaveBeenCalledOnce();
+    } finally {
+      uninstall();
+    }
+  });
+
+  it("reports the same message without an injected logger stack or in a critical operation", () => {
+    const withoutStack = new Error(message);
+    delete withoutStack.stack;
+    const transport = vi.fn();
+    const reporter = createFrontendErrorReporter({
+      endpoint: "https://collector.example", application: "store", enabled: true, transport,
+    });
+    expect(reporter.captureException(withoutStack, { source: "window_error" })).toBe(true);
+    expect(reporter.captureException(bridgeError(), {
+      source: "window_error", operation: { name: "payment.confirm", outcome: "failed" },
+    })).toBe(true);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+});
