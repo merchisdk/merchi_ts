@@ -30,6 +30,7 @@ import {
   approvalPreviewFrame,
   bodyColourPanel,
   confirmationCanvases,
+  canvasHasCustomerArt,
   seedOrSyncCanvas,
   splitBbox,
   selectedOptionIdsFromVariations,
@@ -1151,4 +1152,19 @@ test('uploads stay ratio locked unless the template explicitly unlocks them', ()
     variationFiles: [{ viewUrl: 'https://cdn.example/logo.png' }],
   }]);
   expect(kept.objects.find((obj) => obj.type === 'image')?.lockAspectRatio).toBe(false);
+});
+
+test('canvasHasCustomerArt ignores band colour rectangles', () => {
+  expect(canvasHasCustomerArt({
+    objects: [{ type: 'rect', fill: '#ff0000' }],
+  })).toBe(false);
+  expect(canvasHasCustomerArt({
+    objects: [{ type: 'text', text: '  ' }, { type: 'rect' }],
+  })).toBe(false);
+  expect(canvasHasCustomerArt({
+    objects: [{ type: 'text', text: 'OUTSIDE MSG' }],
+  })).toBe(true);
+  expect(canvasHasCustomerArt({
+    objects: [{ type: 'image', src: 'data:image/png;base64,abc' }],
+  })).toBe(true);
 });

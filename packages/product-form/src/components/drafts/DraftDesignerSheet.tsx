@@ -52,6 +52,7 @@ import {
   engravedImagePatchForTemplate,
   fitTextBox,
   flipHorizontalAboutCenter,
+  canvasHasCustomerArt,
   isBackgroundFill,
   movementLimitForObject,
   productHasVariationGroups,
@@ -72,6 +73,7 @@ import {
   variationValuePath,
 } from '../../utils/embroidery';
 import {
+  isPreviewComplete,
   loadDrafts,
   pruneDrafts,
   saveDrafts,
@@ -139,6 +141,35 @@ interface Props {
 
 function templateSrc(template: any, apiUrl?: string): string[] {
   return templateImageSources(template, apiUrl);
+}
+
+type TemplateCardStatus = 'editing' | 'designed' | 'empty';
+
+const TEMPLATE_STATUS_LABEL: Record<TemplateCardStatus, string> = {
+  editing: 'Editing',
+  designed: 'Designed',
+  empty: 'Not started',
+};
+
+function TemplateThumb({ template, apiUrl }: { template: any; apiUrl?: string }) {
+  const [failed, setFailed] = useState(false);
+  const src = templateImageSources(template, apiUrl)[0];
+  const letter = String(template?.name || 'T').trim().charAt(0).toUpperCase() || 'T';
+  if (!src || failed) {
+    return (
+      <span className='merchi-product-draft-template-card-fallback' aria-hidden='true'>
+        {letter}
+      </span>
+    );
+  }
+  return (
+    <img
+      className='merchi-product-draft-template-card-thumb'
+      src={src}
+      alt=''
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 function surfaceBindings(model: any): PreviewSurfaceBinding[] {
@@ -375,6 +406,20 @@ export default function DraftDesignerSheet({
     });
     return map;
   }, [open, product?.id, colourTemplates, template?.id, state, groupIndex, formValues]);
+  const templateStatuses = useMemo(() => {
+    const drafts = open && product?.id ? loadDrafts(product.id) : [];
+    const variations = variationsForGroup(formValues, groupIndex);
+    return templates.map((item: any): TemplateCardStatus => {
+      if (item?.id == null) return 'empty';
+      if (Number(item.id) === Number(template?.id)) return 'editing';
+      const remembered = faceCanvasesRef.current[`${groupIndex}:${item.id}`];
+      const saved = savedPreview(drafts, groupIndex, Number(item.id));
+      const canvas = remembered
+        || seedOrSyncCanvas(saved?.canvasJson || null, item, variations);
+      if (isPreviewComplete(saved) || canvasHasCustomerArt(canvas)) return 'designed';
+      return 'empty';
+    });
+  }, [open, product?.id, templates, template?.id, groupIndex, formValues]);
   const fixedSizeFieldIds = useMemo(
     () => variationsForGroup(formValues, groupIndex)
       .filter((item: any) => Number(item?.variationField?.fieldType) === EMBROIDERY)
@@ -1299,24 +1344,6 @@ export default function DraftDesignerSheet({
         </div>
       ) : null}
 
-      {templates.length > 1 ? (
-        <div className='merchi-product-draft-chips' role='tablist' aria-label='Templates'>
-          {templates.map((item: any, index: number) => (
-            <button
-              key={item.id ?? index}
-              type='button'
-              role='tab'
-              aria-selected={item.id === template?.id}
-              disabled={saving}
-              className={`merchi-product-draft-chip${item.id === template?.id ? ' is-active' : ''}`}
-              onClick={() => setTemplateIndex(index)}
-            >
-              {item.name || `Template ${index + 1}`}
-            </button>
-          ))}
-        </div>
-      ) : null}
-
       <div
         ref={designerMainRef}
         className={[
@@ -1501,6 +1528,39 @@ export default function DraftDesignerSheet({
           onPointerCancel={endSheetDrag}
         >
           <div className='merchi-product-draft-dock-handle' />
+          {templates.length > 1 ? (
+            <div className='merchi-product-draft-templates' role='listbox' aria-label='Templates'>
+              <div className='merchi-product-draft-templates-label'>Templates</div>
+              {templates.map((item: any, index: number) => {
+                const status = templateStatuses[index] || 'empty';
+                const active = Number(item?.id) === Number(template?.id);
+                return (
+                  <button
+                    key={item.id ?? index}
+                    type='button'
+                    role='option'
+                    aria-selected={active}
+                    disabled={saving}
+                    className={`merchi-product-draft-template-card${active ? ' is-active' : ''}${status === 'empty' ? ' is-empty' : ''}`}
+                    onClick={() => {
+                      if (template?.id != null) {
+                        faceCanvasesRef.current[`${groupIndex}:${template.id}`] = stateRef.current;
+                      }
+                      setTemplateIndex(index);
+                    }}
+                  >
+                    <TemplateThumb template={item} apiUrl={apiUrl} />
+                    <span className='merchi-product-draft-template-card-copy'>
+                      <strong>{item.name || `Template ${index + 1}`}</strong>
+                      <span className='merchi-product-draft-template-card-status'>
+                        {TEMPLATE_STATUS_LABEL[status]}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           <section className='merchi-product-draft-panel'>
             {mobileSheetOpen && selected ? (
               <div className='merchi-product-draft-panel-actions'>{layerActionButtons}</div>
