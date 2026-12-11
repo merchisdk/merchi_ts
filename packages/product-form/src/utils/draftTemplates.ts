@@ -1743,6 +1743,17 @@ export function isBackgroundFill(obj: { type?: string }): boolean {
   return obj?.type === 'rect';
 }
 
+/** Text or an uploaded image. Band-colour rectangles do not count. */
+export function canvasHasCustomerArt(
+  state?: { objects?: Array<{ type?: string; text?: string; src?: string }> } | null,
+): boolean {
+  return (state?.objects || []).some((obj) => {
+    if (obj.type === 'image') return Boolean(obj.src);
+    if (obj.type === 'text') return Boolean(String(obj.text || '').trim());
+    return false;
+  });
+}
+
 export function canvasPaintOrder<T extends { type?: string }>(objects: T[]): T[] {
   const fills = objects.filter(isBackgroundFill);
   const content = objects.filter((obj) => !isBackgroundFill(obj));
