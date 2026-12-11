@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { useFormState } from 'react-hook-form';
 import { useMerchiFormContext } from '../context/MerchiProductFormProvider';
+import { variationErrorMessage } from '../utils/formErrors';
 
 interface Props {
   id?: string;
@@ -28,14 +29,14 @@ const VariationError: React.FC<Props> = ({ id, name, message }: Props) => {
   const { control } = useMerchiFormContext();
   const { errors } = useFormState({ control, name });
   const error = getErrorAtPath(errors as Record<string, any>, name);
-
   if (!error) return null;
+
+  const text = message || variationErrorMessage(error);
+  if (!text) return null;
 
   return (
     <div id={id} className='input-alert-container' role='alert'>
-      <span className='m-r-3 text-danger'>
-        {message ? message : error.message}
-      </span>
+      <span className='m-r-3 text-danger'>{text}</span>
     </div>
   );
 };
