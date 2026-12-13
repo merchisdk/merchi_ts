@@ -1592,6 +1592,82 @@
   color: #71717a;
 }
 
+.merchi-product-draft-saved-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merchi-product-draft-saved-templates li {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.merchi-product-draft-saved-template {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.35rem;
+  border: 1px solid #e4e4e7;
+  border-radius: 0.7rem;
+  background: #fff;
+  color: #111827;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.merchi-product-draft-saved-template:hover,
+.merchi-product-draft-saved-template:focus-visible {
+  border-color: #2563eb;
+  outline: none;
+}
+
+.merchi-product-draft-saved-template-thumb {
+  width: 100%;
+  height: 4.5rem;
+  object-fit: contain;
+  border-radius: 0.45rem;
+  background: #f4f4f5;
+}
+
+.merchi-product-draft-saved-template-thumb.is-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #3f3f46;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.merchi-product-draft-cta-panel span.merchi-product-draft-saved-template-name,
+.merchi-product-draft-cta-panel span.merchi-product-draft-saved-template-group {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.merchi-product-draft-cta-panel span.merchi-product-draft-saved-template-name {
+  color: #111827;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.merchi-product-draft-cta-panel span.merchi-product-draft-saved-template-group {
+  color: #71717a;
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+
 .merchi-product-draft-template-drop .merchi-embed-form_dropzone {
   z-index: 1;
   margin: 0;
@@ -2993,6 +3069,20 @@
   .merchi-product-draft-dock {
     max-height: none;
     padding: 1rem;
+  }
+
+  .merchi-product-draft-dock.is-empty .merchi-product-draft-panel {
+    display: none;
+  }
+
+  .merchi-product-draft-layers {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .merchi-product-draft-layer-list {
+    flex: 1 1 auto;
+    max-height: none;
   }
 
   .merchi-product-draft-text-row {
