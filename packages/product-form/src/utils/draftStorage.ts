@@ -256,6 +256,64 @@ export function missingDesignSlots(
   );
 }
 
+/** Next template the shopper has not saved with Done, after the current one. */
+export function nextUndoneDesignSlot(
+  product: any,
+  formValues: any,
+  drafts: DraftTemplateData[],
+  groupIndex: number,
+  templateId: number,
+): { groupIndex: number; templateIndex: number } | null {
+  const slots = requiredDesignSlots(product, formValues);
+  if (!slots.length) return null;
+  const current = slots.findIndex(
+    (slot) => slot.groupIndex === groupIndex
+      && Number(slot.template?.id) === Number(templateId),
+  );
+  const start = current >= 0 ? current : -1;
+  for (let step = 1; step <= slots.length; step += 1) {
+    const slot = slots[(start + step) % slots.length];
+    const id = Number(slot?.template?.id);
+    if (!Number.isFinite(id)) continue;
+    if (isPreviewComplete(savedPreview(drafts, slot.groupIndex, id))) continue;
+    const templateIndex = slots
+      .filter((item) => item.groupIndex === slot.groupIndex)
+      .findIndex((item) => Number(item.template?.id) === id);
+    return {
+      groupIndex: slot.groupIndex,
+      templateIndex: templateIndex >= 0 ? templateIndex : 0,
+    };
+  }
+  return null;
+}
+
+export interface SavedTemplatePreview {
+  groupIndex: number;
+  templateId: number;
+  name: string;
+  canvasPreview: string;
+}
+
+/** Finished designs the shopper can reopen, in group and template order. */
+export function savedTemplatePreviews(
+  product: any,
+  formValues: any,
+  drafts: DraftTemplateData[],
+): SavedTemplatePreview[] {
+  return requiredDesignSlots(product, formValues).flatMap(({ groupIndex, template }) => {
+    const templateId = Number(template?.id);
+    const preview = savedPreview(drafts, groupIndex, templateId);
+    if (!isPreviewComplete(preview) || !preview?.canvasPreview) return [];
+    const name = String(template?.name || '').trim() || 'Artwork';
+    return [{
+      groupIndex,
+      templateId,
+      name,
+      canvasPreview: preview.canvasPreview,
+    }];
+  });
+}
+
 export function completeGroupCount(product: any, formValues: any, drafts: DraftTemplateData[]) {
   const count = designGroupCount(product, formValues);
   const independent = formValues?.variations || [];

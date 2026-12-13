@@ -22,7 +22,6 @@ import {
   FaImage,
   FaLayerGroup,
   FaLock,
-  FaMousePointer,
   FaPlus,
   FaRedo,
   FaUndo,
@@ -75,6 +74,7 @@ import {
 import {
   isPreviewComplete,
   loadDrafts,
+  nextUndoneDesignSlot,
   pruneDrafts,
   saveDrafts,
   savedPreview,
@@ -135,8 +135,15 @@ function stopBubble(event: React.SyntheticEvent) {
 interface Props {
   open: boolean;
   initialGroupIndex?: number;
+  initialTemplateId?: number | null;
   onClose: () => void;
   onSaved: () => void;
+}
+
+function templateIndexForId(templates: any[], templateId?: number | null) {
+  if (templateId == null) return 0;
+  const index = templates.findIndex((item) => Number(item?.id) === Number(templateId));
+  return index >= 0 ? index : 0;
 }
 
 function templateSrc(template: any, apiUrl?: string): string[] {
@@ -303,6 +310,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export default function DraftDesignerSheet({
   open,
   initialGroupIndex = 0,
+  initialTemplateId = null,
   onClose,
   onSaved,
 }: Props) {
@@ -319,6 +327,7 @@ export default function DraftDesignerSheet({
   const groupCount = designGroupCount(product, formValues);
   const [groupIndex, setGroupIndex] = useState(initialGroupIndex);
   const [templateIndex, setTemplateIndex] = useState(0);
+  const [appliedOpenTarget, setAppliedOpenTarget] = useState('');
   const [state, setState] = useState<DraftCanvasState>({
     width: 1000,
     height: 1000,
@@ -364,6 +373,25 @@ export default function DraftDesignerSheet({
   const canvasOwnerRef = useRef<string | null>(null);
   const historyRef = useRef<CanvasHistory>(emptyHistory());
   const linkedFormSnapshot = useRef<{ path: string; value: string; quote: boolean }[]>([]);
+
+  const openTargetKey = open ? `${initialGroupIndex}:${initialTemplateId ?? ''}` : '';
+  if (openTargetKey !== appliedOpenTarget) {
+    setAppliedOpenTarget(openTargetKey);
+    if (open) {
+      const values = hookForm.getValues?.() || formValues;
+      setGroupIndex(initialGroupIndex);
+      if (initialTemplateId != null) {
+        setTemplateIndex(templateIndexForId(
+          templatesForGroup(
+            product,
+            values?.variations || [],
+            values?.variationsGroups?.[initialGroupIndex]?.variations || [],
+          ),
+          initialTemplateId,
+        ));
+      }
+    }
+  }
 
   const templates = useMemo(
     () => templatesForGroup(
@@ -427,10 +455,6 @@ export default function DraftDesignerSheet({
       .filter((id: number) => Number.isFinite(id)),
     [formValues, groupIndex],
   );
-
-  useEffect(() => {
-    if (open) setGroupIndex(initialGroupIndex);
-  }, [open, initialGroupIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -1161,6 +1185,18 @@ export default function DraftDesignerSheet({
         }
       }
       saveDrafts(product.id, drafts);
+      const next = nextUndoneDesignSlot(
+        product,
+        values,
+        drafts,
+        groupIndex,
+        Number(template.id),
+      );
+      if (next) {
+        setGroupIndex(next.groupIndex);
+        setTemplateIndex(next.templateIndex);
+        return;
+      }
       onSaved();
     } catch (err: any) {
       setError(err?.message || 'Could not save draft');
@@ -1528,7 +1564,7 @@ export default function DraftDesignerSheet({
           onPointerCancel={endSheetDrag}
         >
           <div className='merchi-product-draft-dock-handle' />
-          {templates.length > 1 ? (
+          {templates.length ? (
             <div className='merchi-product-draft-templates' role='listbox' aria-label='Templates'>
               <div className='merchi-product-draft-templates-label'>Templates</div>
               {templates.map((item: any, index: number) => {
@@ -1792,20 +1828,7 @@ export default function DraftDesignerSheet({
                   onChange={(fill) => patchSelected({ fill })}
                 />
               </>
-            ) : (
-              <>
-                <h3 className='merchi-product-draft-panel-title'>Design tools</h3>
-                <div className='merchi-product-draft-empty'>
-                  <FaMousePointer />
-                  <strong>Start your design</strong>
-                  <span>
-                    {allowAdditionalObjects
-                      ? 'Add text or upload an image.'
-                      : 'Select a layer to edit it.'}
-                  </span>
-                </div>
-              </>
-            )}
+            ) : null}
 
             {mobileSheetOpen && selected ? (
               <div className='merchi-product-draft-field'>

@@ -1,6 +1,6 @@
 'use client';
 import * as React from 'react';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaChevronDown, FaDownload, FaPaintBrush, FaTimes } from 'react-icons/fa';
 import { useMerchiFormContext } from '../../context/MerchiProductFormProvider';
@@ -24,6 +24,7 @@ import {
   saveArtworkPath,
   saveDesignMethod,
   saveTemplateUploads,
+  savedTemplatePreviews,
 } from '../../utils/draftStorage';
 import DraftApprovePanel from './DraftApprovePanel';
 import DraftDesignerSheet from './DraftDesignerSheet';
@@ -44,6 +45,58 @@ function TemplateAvatar({ src, name }: { src: string; name: string }) {
       alt=''
       onError={() => setFailed(true)}
     />
+  );
+}
+
+type DesignerTarget = { groupIndex: number; templateId: number };
+
+let designerTarget: DesignerTarget | null = null;
+
+function SavedTemplateButton({
+  name,
+  groupLabel,
+  src,
+  fallback,
+  onClick,
+}: {
+  name: string;
+  groupLabel: string;
+  src: string;
+  fallback: string;
+  onClick: () => void;
+}) {
+  const [current, setCurrent] = useState(src);
+  useEffect(() => {
+    setCurrent(src);
+  }, [src]);
+  const label = groupLabel ? `${groupLabel}, ${name}` : name;
+  return (
+    <button
+      type='button'
+      className='merchi-product-draft-saved-template'
+      onClick={onClick}
+      aria-label={`Edit ${label}`}
+    >
+      {current ? (
+        <img
+          className='merchi-product-draft-saved-template-thumb'
+          src={current}
+          alt=''
+          onError={() => {
+            if (fallback && current !== fallback) setCurrent(fallback);
+            else setCurrent('');
+          }}
+        />
+      ) : (
+        <span className='merchi-product-draft-saved-template-thumb is-empty' aria-hidden='true'>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      <span className='merchi-product-draft-saved-template-name'>{name}</span>
+      {groupLabel ? (
+        <span className='merchi-product-draft-saved-template-group'>{groupLabel}</span>
+      ) : null}
+    </button>
   );
 }
 
@@ -112,6 +165,18 @@ export function ProductDraftsCta() {
     setDraftRevision((value) => value + 1);
   }, [product?.id]);
 
+  const savedTemplates = savedTemplatePreviews(product, formValues, drafts).map((item) => ({
+    ...item,
+    key: `${item.groupIndex}:${item.templateId}`,
+    groupLabel: status.total > 1 ? `Group ${item.groupIndex + 1}` : '',
+    fallback: templateImageSources(
+      (product?.draftTemplates || []).find(
+        (template: any) => Number(template?.id) === item.templateId,
+      ),
+      apiUrl,
+    )[0] || '',
+  }));
+
   if (!allowed || isProductLeadForm(product)) return null;
 
   function choosePath(path: ArtworkPath) {
@@ -136,10 +201,12 @@ export function ProductDraftsCta() {
     choosePath('self');
     saveDesignMethod(product.id, 'designer');
     setTemplatesOpen(false);
+    designerTarget = null;
     setIsDraftDesignerOpen(true);
   }
 
-  function openDesigner() {
+  function openDesigner(target?: DesignerTarget) {
+    designerTarget = target ?? null;
     if (product?.id) saveDesignMethod(product.id, 'designer');
     setTemplatesOpen(false);
     setIsDraftDesignerOpen(true);
@@ -220,7 +287,7 @@ export function ProductDraftsCta() {
             <button
               type='button'
               className='merchi-product-draft-cta-btn'
-              onClick={openDesigner}
+              onClick={() => openDesigner()}
             >
               <FaPaintBrush />
               Open Designer
@@ -237,6 +304,24 @@ export function ProductDraftsCta() {
               <FaChevronDown />
             </button>
           </div>
+          {savedTemplates.length ? (
+            <ul className='merchi-product-draft-saved-templates'>
+              {savedTemplates.map((item) => (
+                <li key={item.key}>
+                  <SavedTemplateButton
+                    name={item.name}
+                    groupLabel={item.groupLabel}
+                    src={item.canvasPreview}
+                    fallback={item.fallback}
+                    onClick={() => openDesigner({
+                      groupIndex: item.groupIndex,
+                      templateId: item.templateId,
+                    })}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {templatesOpen ? (
             <div
               id='merchi-template-downloads'
@@ -356,6 +441,7 @@ export default function ProductDraftsHost() {
   if (!allowed || isProductLeadForm(product)) return null;
 
   function handleSaved() {
+    designerTarget = null;
     setIsDraftDesignerOpen(false);
     const pending = consumePendingCheckout?.();
     if (pending) {
@@ -370,8 +456,12 @@ export default function ProductDraftsHost() {
 
       <DraftDesignerSheet
         open={Boolean(isDraftDesignerOpen)}
-        initialGroupIndex={missing[0]?.groupIndex || 0}
-        onClose={() => setIsDraftDesignerOpen(false)}
+        initialGroupIndex={designerTarget?.groupIndex ?? (missing[0]?.groupIndex || 0)}
+        initialTemplateId={designerTarget?.templateId ?? null}
+        onClose={() => {
+          designerTarget = null;
+          setIsDraftDesignerOpen(false);
+        }}
         onSaved={handleSaved}
       />
 

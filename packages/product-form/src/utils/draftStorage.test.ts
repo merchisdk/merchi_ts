@@ -13,9 +13,11 @@ import {
   loadDrafts,
   loadTemplateUploads,
   missingDesignSlots,
+  nextUndoneDesignSlot,
   pruneDrafts,
   requiredDesignSlots,
   savedPreview,
+  savedTemplatePreviews,
   saveArtworkPath,
   saveDesignMethod,
   saveDrafts,
@@ -139,6 +141,77 @@ test('missingDesignSlots reports unsaved group templates', () => {
   expect(completeGroupCount(product, formValues, saved)).toEqual({
     complete: 1,
     total: 2,
+  });
+});
+
+test('savedTemplatePreviews lists finished templates in slot order', () => {
+  const formValues = {
+    variations: [],
+    variationsGroups: [{ variations: [] }, { variations: [] }],
+  };
+  const named = {
+    ...product,
+    draftTemplates: [
+      { id: 1, name: 'Front', selectedByVariationFieldOptions: [], editedByVariationFields: [] },
+      { id: 2, name: 'Back', selectedByVariationFieldOptions: [], editedByVariationFields: [] },
+    ],
+  };
+  let drafts = upsertGroupTemplateDraft([], 1, 0, {
+    templateId: 2,
+    draft: 'back',
+    canvasPreview: 'data:back',
+  });
+  drafts = upsertGroupTemplateDraft(drafts, 1, 1, {
+    templateId: 1,
+    draft: '',
+    canvasPreview: 'data:incomplete',
+  });
+  drafts = upsertGroupTemplateDraft(drafts, 1, 1, {
+    templateId: 2,
+    draft: 'back-2',
+    canvasPreview: 'data:back-2',
+  });
+  expect(savedTemplatePreviews(named, formValues, drafts)).toEqual([
+    { groupIndex: 0, templateId: 2, name: 'Back', canvasPreview: 'data:back' },
+    { groupIndex: 1, templateId: 2, name: 'Back', canvasPreview: 'data:back-2' },
+  ]);
+});
+
+test('nextUndoneDesignSlot walks to the next template that has not been saved', () => {
+  const formValues = {
+    variations: [],
+    variationsGroups: [{ variations: [] }],
+  };
+  const named = {
+    ...product,
+    draftTemplates: [
+      { id: 1, name: 'Outside', selectedByVariationFieldOptions: [], editedByVariationFields: [] },
+      { id: 2, name: 'Inside', selectedByVariationFieldOptions: [], editedByVariationFields: [] },
+    ],
+  };
+  const savedOutside = upsertGroupTemplateDraft([], 1, 0, {
+    templateId: 1,
+    draft: 'outside',
+    canvasPreview: 'data:outside',
+  });
+  expect(nextUndoneDesignSlot(named, formValues, savedOutside, 0, 1)).toEqual({
+    groupIndex: 0,
+    templateIndex: 1,
+  });
+  const bothSaved = upsertGroupTemplateDraft(savedOutside, 1, 0, {
+    templateId: 2,
+    draft: 'inside',
+    canvasPreview: 'data:inside',
+  });
+  expect(nextUndoneDesignSlot(named, formValues, bothSaved, 0, 1)).toBeNull();
+  const savedInside = upsertGroupTemplateDraft([], 1, 0, {
+    templateId: 2,
+    draft: 'inside',
+    canvasPreview: 'data:inside',
+  });
+  expect(nextUndoneDesignSlot(named, formValues, savedInside, 0, 2)).toEqual({
+    groupIndex: 0,
+    templateIndex: 0,
   });
 });
 
