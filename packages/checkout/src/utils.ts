@@ -331,13 +331,83 @@ export const addressComponentsSettingsBackend: any = {
   subpremise: 'shortName',
 };
 
+function normalizeAddressText(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[.,]/g, ' ')
+    .replace(/\b(road|rd)\b/g, 'rd')
+    .replace(/\b(street|st)\b/g, 'st')
+    .replace(/\b(avenue|ave)\b/g, 'ave')
+    .replace(/\b(drive|dr)\b/g, 'dr')
+    .replace(/\b(lane|ln)\b/g, 'ln')
+    .replace(/\b(court|ct)\b/g, 'ct')
+    .replace(/\b(place|pl)\b/g, 'pl')
+    .replace(/\b(crescent|cres)\b/g, 'cres')
+    .replace(/\b(highway|hwy)\b/g, 'hwy')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanAddressPart(value: unknown): string {
+  if (value == null) return '';
+  const text = String(value).trim();
+  if (!text || /^(null|undefined)$/i.test(text)) return '';
+  return text;
+}
+
+function addressFieldAlreadyPresent(existing: string, value: string) {
+  const cleanValue = cleanAddressPart(value);
+  if (!cleanValue) return true;
+  const cleanExisting = cleanAddressPart(existing);
+  if (!cleanExisting) return false;
+  const existingNorm = normalizeAddressText(cleanExisting);
+  const valueNorm = normalizeAddressText(cleanValue);
+  return existingNorm.includes(valueNorm);
+}
+
+function placeNameShouldPrependToLineOne(name: string, lineOne: string) {
+  const normalizedName = cleanAddressPart(name);
+  const normalizedLineOne = cleanAddressPart(lineOne);
+  if (!normalizedName || !normalizedLineOne) return false;
+
+  const nameNorm = normalizeAddressText(normalizedName);
+  const lineOneNorm = normalizeAddressText(normalizedLineOne);
+  if (lineOneNorm.includes(nameNorm) || nameNorm.includes(lineOneNorm)) {
+    return false;
+  }
+
+  const nameTokens = nameNorm.split(' ').filter(Boolean);
+  const lineOneTokens = lineOneNorm.split(' ').filter(Boolean);
+  if (
+    nameTokens[0] &&
+    nameTokens[0] === lineOneTokens[0] &&
+    /^\d/.test(nameTokens[0])
+  ) {
+    const nameStreet = nameTokens.slice(1).join(' ');
+    const lineStreet = lineOneTokens.slice(1).join(' ');
+    if (
+      nameStreet &&
+      lineStreet &&
+      (nameStreet.includes(lineStreet) || lineStreet.includes(nameStreet))
+    ) {
+      return false;
+    }
+  }
+
+  const lineOneIsPlaceName =
+    nameNorm.includes(lineOneNorm) ||
+    (lineOneTokens[0] === nameTokens[0] && /^\d/.test(normalizedLineOne));
+
+  return !lineOneIsPlaceName;
+}
+
 export function googlePlacesResultAsNewAddress(placeDetails: any) {
   const addressComponents = placeDetails?.addressComponents || [];
   const name = placeDetails?.name || '';
   const address = {
     city: '',
     country: '',
-    lineOne: name ? name : '',
+    lineOne: '',
     lineTwo: '',
     postcode: '',
     state: '',
@@ -347,11 +417,10 @@ export function googlePlacesResultAsNewAddress(placeDetails: any) {
     for (let i = 0; i < addressComponents.length; i++) {
       const addrComponent = addressComponents[i];
       const addrTypes = addrComponent.types;
-      
-      // Find the first relevant type that we have a setting for
+
       let addrType = null;
       let componentSetting = null;
-      
+
       for (const type of addrTypes) {
         if (addressComponentsSettingsBackend[type]) {
           addrType = type;
@@ -370,27 +439,33 @@ export function googlePlacesResultAsNewAddress(placeDetails: any) {
           case 'premise':
           case 'subpremise':
           case 'route':
-            const oldLineOne = address.lineOne;
-            address.lineOne = oldLineOne.includes(addressVal) ?
-              oldLineOne : `${oldLineOne} ${addressVal}`.trim();
+            {
+              const oldLineOne = address.lineOne;
+              address.lineOne = oldLineOne.includes(addressVal)
+                ? oldLineOne
+                : `${oldLineOne} ${addressVal}`.trim();
+            }
             break;
           case 'locality':
           case 'sublocality':
-            const oldCity = address.city ? `${address.city} ` : '';
-            address.city = (oldCity + addressVal).trim();
+            if (addressFieldAlreadyPresent(address.city, addressVal)) {
+              break;
+            }
+            address.city = `${address.city ? `${address.city} ` : ''}${addressVal}`.trim();
             break;
           case 'administrative_area_level_1':
-
-            address.state = addressVal;
+            if (addressFieldAlreadyPresent(address.city, addressVal)) {
+              break;
+            }
+            address.state = cleanAddressPart(addressVal);
             break;
           case 'administrative_area_level_2':
             break;
           case 'country':
-
-            address.country = addressVal;
+            address.country = cleanAddressPart(addressVal);
             break;
           case 'postal_code':
-            address.postcode = addressVal;
+            address.postcode = cleanAddressPart(addressVal);
             break;
           default:
             break;
@@ -398,12 +473,27 @@ export function googlePlacesResultAsNewAddress(placeDetails: any) {
       }
     }
 
-    // Clean up line one if it's empty and we have a formatted address
-    if (!address.lineOne.trim() && placeDetails?.formattedAddress) {
-      // Try to extract street address from formatted address
-      const parts = placeDetails.formattedAddress.split(',');
-      if (parts.length > 0) {
-        address.lineOne = parts[0].trim();
+    const normalizedName = cleanAddressPart(name);
+    const normalizedLineOne = cleanAddressPart(address.lineOne);
+
+    if (normalizedName && normalizedLineOne) {
+      const nameNorm = normalizeAddressText(normalizedName);
+      const lineOneNorm = normalizeAddressText(normalizedLineOne);
+
+      if (nameNorm === lineOneNorm || lineOneNorm.includes(nameNorm)) {
+      } else if (nameNorm.includes(lineOneNorm)) {
+        address.lineOne = normalizedName;
+      } else if (placeNameShouldPrependToLineOne(normalizedName, normalizedLineOne)) {
+        address.lineOne = `${normalizedName} ${normalizedLineOne}`;
+      }
+    } else if (!normalizedLineOne) {
+      if (normalizedName) {
+        address.lineOne = normalizedName;
+      } else if (placeDetails?.formattedAddress) {
+        const parts = placeDetails.formattedAddress.split(',');
+        if (parts.length > 0) {
+          address.lineOne = cleanAddressPart(parts[0]);
+        }
       }
     }
 
@@ -414,22 +504,26 @@ export function googlePlacesResultAsNewAddress(placeDetails: any) {
 }
 
 export function addressInOneLine(address: any) {
-  const a = address ? address : {};
-  const {
-    city,
-    country,
-    lineOne,
-    lineTwo,
-    postcode,
-    state
-  } = a;
-  const l1 = lineOne ? `${lineOne} ` : '';
-  const l2 = lineTwo ? `${lineTwo} ` : '';
-  const c = city ? `${city} ` : '';
-  const s = state ? `${state} ` : '';
-  const p = postcode ? `${postcode} ` : '';
-  const countryFull = country ? isoCountries[country] : '';
-  return l1 + l2 + c + s + p + countryFull;
+  if (!address) return '';
+  const lineOne = cleanAddressPart(address.lineOne);
+  const lineTwo = cleanAddressPart(address.lineTwo);
+  const city = cleanAddressPart(address.city);
+  const state = cleanAddressPart(address.state);
+  const postcode = cleanAddressPart(address.postcode);
+  const countryCode = cleanAddressPart(address.country);
+  const country = isoCountries[countryCode] || countryCode;
+  const statePart = addressFieldAlreadyPresent(city, state) ? '' : state;
+  const parts: string[] = [];
+
+  for (const part of [lineOne, lineTwo, city, statePart, postcode, country]) {
+    if (!part) continue;
+    if (parts.some((existing) => addressFieldAlreadyPresent(existing, part))) {
+      continue;
+    }
+    parts.push(part);
+  }
+
+  return parts.join(' ');
 }
 
 export enum FieldType {
