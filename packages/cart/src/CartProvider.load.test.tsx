@@ -7,6 +7,10 @@ import { ActiveFormShipmentAddressAndNotes } from './forms/FormShipmentAddressAn
 import { getCartCookie, getCartCookieToken, setCartCookie } from './utilities/cookie';
 import { cartNeedsSourceUpdate } from './utilities/job_source';
 import { reportCartFailure, CART_FAILURE_SOURCES } from './utilities/reportFailure';
+import {
+  CART_CREATE_NETWORK_ATTEMPTS,
+  isCartCreateNetworkError,
+} from './utilities/cartCreateRetry';
 import { tabIdClearCart, tabIdItems } from './utilities/tabs';
 
 const mockGet = jest.fn();
@@ -165,7 +169,7 @@ describe('cart load and replacement failures', () => {
   it('leaves the paid cart untouched when a new shopping cart cannot be created', async () => {
     const paidCart = { id: 42, isTest: false, invoice: { unpaid: false }, cartItems: [{ id: 7 }] };
     mockGet.mockResolvedValue({ toJson: () => paidCart });
-    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
     await act(async () => {
       root.render(<CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>);
     });
@@ -346,17 +350,18 @@ describe('cart load and replacement failures', () => {
   it('keeps explicit retry available after an automated client creation fails', async () => {
     setUserAgent(headlessUserAgent);
     (getCartCookie as jest.Mock).mockResolvedValue(undefined);
-    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
     await act(async () => root.render(
       <CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>,
     ));
     expect(mockPost).not.toHaveBeenCalled();
     await act(async () => { await (window as any).getCart(); });
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS);
     expect(context.fetchingCart).toBe(false);
     expect(context.alert.show).toBe(true);
+    mockPost.mockResolvedValue({ cart: { id: 99, token: 'new-token' } });
     await act(async () => { await (window as any).getCart(); });
-    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS + 1);
     expect(context.cart.id).toBe(99);
     expect(context.alert.show).toBe(false);
   });
@@ -378,7 +383,7 @@ describe('cart load and replacement failures', () => {
   it('rejects a direct item operation when initialization fails without posting an item', async () => {
     setUserAgent(headlessUserAgent);
     (getCartCookie as jest.Mock).mockResolvedValue(undefined);
-    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
     await act(async () => root.render(
       <CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>,
     ));
@@ -386,7 +391,7 @@ describe('cart load and replacement failures', () => {
     await act(async () => {
       await (window as any).addCartItem({ product: { id: 44 }, quantity: 100 }, onSuccess, onError);
     });
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS);
     expect(mockCreateItem).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledTimes(1);
@@ -481,16 +486,20 @@ describe('cart load and replacement failures', () => {
   });
   it('releases failed initialization so an explicit retry can create the cart', async () => {
     (getCartCookie as jest.Mock).mockResolvedValue(undefined);
-    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mockPost.mockRejectedValue(new TypeError('Failed to fetch'));
     await act(async () => root.render(
       <CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>,
     ));
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    });
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS);
     expect(context.fetchingCart).toBe(false);
+    mockPost.mockResolvedValue({ cart: { id: 99, token: 'new-token' } });
     await act(async () => {
       await Promise.all([(window as any).getCart(), (window as any).getCart()]);
     });
-    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS + 1);
     expect(context.cart.id).toBe(99);
     expect(context.fetchingCart).toBe(false);
   });
@@ -638,14 +647,17 @@ describe('cart load and replacement failures', () => {
     undefined,
   ])('keeps the clear-cart panel and saved cart when replacement fails with %s', async error => {
     await mountSavedCart();
-    mockPost.mockRejectedValueOnce(error);
+    const attempts = isCartCreateNetworkError(error) ? CART_CREATE_NETWORK_ATTEMPTS : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      mockPost.mockRejectedValueOnce(error);
+    }
 
     await act(async () => { await context.clearCart(); });
 
     expect(context.activeTabIndex).toBe(tabIdClearCart);
     expect(context.cart).toEqual({ id: 42, isTest: false, cartItems: [{ id: 7 }] });
     expect(setCartCookie).not.toHaveBeenCalled();
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost).toHaveBeenCalledTimes(attempts);
     expect(reportCartFailure).toHaveBeenCalledWith(error, CART_FAILURE_SOURCES.create);
     expect(context.alert.show).toBe(true);
     expect(context.alert.message).toBe(error?.message || 'Unable to fetch cart.');
@@ -653,13 +665,15 @@ describe('cart load and replacement failures', () => {
   });
   it('finishes clearing only after an explicit retry successfully creates the replacement', async () => {
     await mountSavedCart();
-    mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    for (let attempt = 0; attempt < CART_CREATE_NETWORK_ATTEMPTS; attempt += 1) {
+      mockPost.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    }
     await act(async () => { await context.clearCart(); });
     expect(context.activeTabIndex).toBe(tabIdClearCart);
 
     await act(async () => { await context.clearCart(); });
 
-    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(mockPost).toHaveBeenCalledTimes(CART_CREATE_NETWORK_ATTEMPTS + 1);
     expect(context.cart.id).toBe(99);
     expect(setCartCookie).toHaveBeenCalledTimes(1);
     expect(context.activeTabIndex).toBe(tabIdItems);
