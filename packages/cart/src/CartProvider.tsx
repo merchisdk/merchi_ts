@@ -22,6 +22,11 @@ import {
 import { makeUser } from './utilities/user';
 import { persistTestCheckoutFlag, readTestCheckoutFlag } from './utilities/test_checkout';
 import { reportAddCartItemFailure, reportCartFailure, CART_FAILURE_SOURCES } from './utilities/reportFailure';
+import {
+  installCartPageLeaveListener,
+  shouldReportCartCreateFailure,
+  withCartCreateNetworkRetry,
+} from './utilities/cartCreateRetry';
 import { isAutomatedClient } from './utilities/automatedClient';
 import { canReplaceMissingCart } from './utilities/cartLoadFailure';
 import { getCheckoutCartClient } from './utilities/checkoutCartClient';
@@ -657,11 +662,14 @@ const CartProvider = ({
         ['skip_rights', 'y'],
       ];
       if (isTest) query.push(['is_test', 'true']);
-      const created = await merchi.authenticatedFetch('/carts/', {
-        method: 'POST',
-        body: appendJobSourceToFormData(cart.toFormData() as FormData, jobSource),
-        query,
-      });
+      const created = await withCartCreateNetworkRetry(() =>
+        merchi.authenticatedFetch('/carts/', {
+          method: 'POST',
+          body: appendJobSourceToFormData(cart.toFormData() as FormData, jobSource),
+          // authenticatedFetch appends tokens onto this array.
+          query: query.map(([key, value]) => [key, value]),
+        }),
+      );
       cart.fromJson(created.cart);
       let cartJson = await cart.toJson();
       if (domainId) setCartCookie(Number(domainId), cartJson, undefined, isTest);
@@ -671,8 +679,10 @@ const CartProvider = ({
       if (callback) callback();
       return cartJson;
     } catch (e: any) {
-      reportCartFailure(e, CART_FAILURE_SOURCES.create);
-      showCartError(e?.errorMessage || e?.message || 'Unable to fetch cart.', initializing);
+      if (shouldReportCartCreateFailure(e)) {
+        reportCartFailure(e, CART_FAILURE_SOURCES.create);
+        showCartError(e?.errorMessage || e?.message || 'Unable to fetch cart.', initializing);
+      }
     } finally {
       setFetchingCart(false);
     }
@@ -995,6 +1005,7 @@ const CartProvider = ({
   });
 
   useEffect(() => {
+    installCartPageLeaveListener();
     persistTestCheckoutFlag();
     if (domainId) actionGetMerchiCart(!isAutomatedClient());
     if (domainId && includeTheme) actionFetchTheme(); 
