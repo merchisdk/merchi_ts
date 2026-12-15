@@ -668,7 +668,7 @@ const CartProvider = ({
           body: appendJobSourceToFormData(cart.toFormData() as FormData, jobSource),
           // authenticatedFetch appends tokens onto this array.
           query: query.map(([key, value]) => [key, value]),
-        }),
+        }) as Promise<{ cart: any }>,
       );
       cart.fromJson(created.cart);
       let cartJson = await cart.toJson();
