@@ -3,7 +3,7 @@
 const NETWORK_FAILURE =
   /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource)\.?$/i;
 
-const DEFAULT_ATTEMPTS = 3;
+export const CART_CREATE_NETWORK_ATTEMPTS = 3;
 const DEFAULT_DELAYS_MS = [400, 800];
 
 let pageLeaving = false;
@@ -69,7 +69,7 @@ export async function withCartCreateNetworkRetry<T>(
     sleep?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<T> {
-  const attempts = options.attempts ?? DEFAULT_ATTEMPTS;
+  const attempts = options.attempts ?? CART_CREATE_NETWORK_ATTEMPTS;
   const delaysMs = options.delaysMs ?? DEFAULT_DELAYS_MS;
   const isPageLeaving = options.isPageLeaving ?? isCartPageLeaving;
   const sleep = options.sleep ?? delay;
