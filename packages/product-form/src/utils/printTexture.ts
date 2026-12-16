@@ -6,11 +6,16 @@ import {
   isFullArtboardFill,
   engravedReliefForObject,
   knockoutOptionsForRender,
+  movementLimitForObject,
   paintBodyFillTexture,
   regionsForRole,
   usesImageKnockout,
   variationCanvasContent,
 } from './draftTemplates';
+import {
+  paintRepeatingPattern,
+  patternCoverageForObject,
+} from './patternRepeat';
 import { renderEngravedTextCanvas } from './engravedEffect';
 import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
 import {
@@ -253,6 +258,35 @@ function drawObject(
   const knock = hooks?.renderKnockoutCanvas ?? renderKnockoutCanvas;
   const rasterText = hooks?.renderEngravedTextCanvas ?? renderEngravedTextCanvas;
   ctx.save();
+  if (obj.type === 'image' && obj.patternRepeat && obj.src && images.has(obj.src)) {
+    const raw = images.get(obj.src);
+    let source: unknown = raw;
+    if (usesImageKnockout(obj) && raw) {
+      source = knock(
+        raw as CanvasImageSource,
+        obj.width || 0,
+        obj.height || 0,
+        obj.fill || '#111111',
+        state ? knockoutOptionsForRender(state, obj, template) : knockoutOptionsFromObject(obj, template),
+        referenceHeight,
+        reliefDetailScale,
+      ) || raw;
+    }
+    const artWidth = Number(state?.width) || Number(template?.width) || DEFAULT_ARTBOARD.width;
+    const artHeight = Number(state?.height) || Number(template?.height) || DEFAULT_ARTBOARD.height;
+    paintRepeatingPattern(
+      ctx,
+      source,
+      obj,
+      patternCoverageForObject(
+        artWidth,
+        artHeight,
+        movementLimitForObject(template, obj),
+      ),
+    );
+    ctx.restore();
+    return;
+  }
   ctx.translate(obj.x || 0, obj.y || 0);
   ctx.rotate(((obj.rotation || 0) * Math.PI) / 180);
   ctx.scale(obj.scaleX || 1, obj.scaleY || 1);

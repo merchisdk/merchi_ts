@@ -25,6 +25,8 @@ export interface VariationFieldJson {
   colourVariationCost?: number;
   colourVariationUnitCost?: number;
   embroideryInputMode?: string;
+  /** File upload and embroidery. Lets the design editor repeat the upload as a pattern. */
+  allowPatternRepeat?: boolean;
   stitchDensity?: number;
   stitchVariationCost?: number;
   stitchVariationUnitCost?: number;

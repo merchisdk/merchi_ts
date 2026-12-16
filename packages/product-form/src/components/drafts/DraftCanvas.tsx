@@ -22,6 +22,10 @@ import {
 } from '../../utils/draftTemplates';
 import { renderEngravedTextCanvas } from '../../utils/engravedEffect';
 import { renderKnockoutCanvas } from '../../utils/imageKnockout';
+import {
+  patternCoverageForObject,
+  renderRepeatingPatternCanvas,
+} from '../../utils/patternRepeat';
 import { useHtmlImage } from './useHtmlImage';
 
 function SwirlFill({
@@ -124,6 +128,23 @@ const CanvasImage = React.forwardRef(function CanvasImage(
     );
   }, [image, obj, state, template]);
   const shownImage = (gesturingRef.current && liveImageRef.current) || knockout || image;
+  const patternSource = knockout || image;
+  const patternCanvas = useMemo(() => {
+    if (!patternSource || !obj.patternRepeat) return null;
+    const coverage = patternCoverageForObject(
+      state.width,
+      state.height,
+      movementLimitForObject(template, obj),
+    );
+    return renderRepeatingPatternCanvas(patternSource, obj, coverage);
+  }, [patternSource, obj, state.width, state.height, template]);
+  const patternCoverage = patternCanvas
+    ? patternCoverageForObject(
+      state.width,
+      state.height,
+      movementLimitForObject(template, obj),
+    )
+    : null;
   React.useEffect(() => () => {
     if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
   }, []);
@@ -202,7 +223,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
   }
 
   if (!shownImage) return null;
-  return (
+  const imageNode = (
     <KonvaImage
       ref={assignNode}
       id={obj.id}
@@ -214,6 +235,7 @@ const CanvasImage = React.forwardRef(function CanvasImage(
       rotation={obj.rotation}
       scaleX={obj.scaleX}
       scaleY={obj.scaleY}
+      opacity={patternCanvas ? 0 : 1}
       draggable={listening}
       dragBoundFunc={dragBoundFunc}
       listening={listening}
@@ -267,6 +289,20 @@ const CanvasImage = React.forwardRef(function CanvasImage(
         });
       })}
     />
+  );
+  if (!patternCanvas || !patternCoverage) return imageNode;
+  return (
+    <Group>
+      <KonvaImage
+        image={patternCanvas}
+        x={patternCoverage.x}
+        y={patternCoverage.y}
+        width={patternCoverage.width}
+        height={patternCoverage.height}
+        listening={false}
+      />
+      {imageNode}
+    </Group>
   );
 });
 
