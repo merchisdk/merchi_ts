@@ -137,6 +137,13 @@ export class VariationField extends Entity {
   @VariationField.property()
   public allowFileAi?: boolean;
 
+  /**
+   * File upload and embroidery fields. When true, the design editor can
+   * repeat the uploaded artwork as a pattern across the template.
+   */
+  @VariationField.property()
+  public allowPatternRepeat?: boolean;
+
   @VariationField.property({type: Number})
   public colourRepeatMin?: number | null;
 

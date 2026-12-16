@@ -5,10 +5,15 @@ import {
   isBackgroundFill,
   isFullArtboardFill,
   knockoutOptionsForRender,
+  movementLimitForObject,
   renderSwirlCanvas,
   unclipTextBox,
   usesImageKnockout,
 } from './draftTemplates';
+import {
+  patternCoverageForObject,
+  renderRepeatingPatternCanvas,
+} from './patternRepeat';
 import { renderEngravedTextCanvas } from './engravedEffect';
 import { LEGACY_193_TEXT_SHADOW } from './imageKnockoutLegacy193';
 import { knockoutOptionsFromObject, renderKnockoutCanvas } from './imageKnockout';
@@ -224,6 +229,24 @@ export async function exportDraftPngs(
             knockoutOptionsForRender(state, obj, canvasTemplate),
             height,
           ) || image;
+        }
+        if (obj.patternRepeat && drawn) {
+          const coverage = patternCoverageForObject(
+            state.width,
+            state.height,
+            movementLimitForObject(canvasTemplate, obj),
+          );
+          const patterned = renderRepeatingPatternCanvas(drawn, obj, coverage);
+          if (patterned) {
+            artwork.add(new Konva.Image({
+              image: patterned,
+              x: coverage.x,
+              y: coverage.y,
+              width: coverage.width,
+              height: coverage.height,
+            }));
+            return;
+          }
         }
         artwork.add(new Konva.Image({ ...geometry, image: drawn }));
       }

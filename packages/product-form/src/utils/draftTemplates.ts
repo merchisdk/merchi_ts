@@ -24,6 +24,7 @@ import { embroideryPixels, parseEmbroideryValue } from './embroidery';
 import { productHasGroups } from './products';
 import { pantoneByCode } from './pantoneColours';
 import { colourPickerList } from './colourRepeat';
+import { fieldAllowsPatternRepeat } from './patternRepeat';
 import { faceKey } from './previewSize';
 
 function templateFaceRank(template: any): number {
@@ -2267,6 +2268,14 @@ export function seedOrSyncCanvas(
       });
       objects.unshift(...slices);
     }
+  }
+
+  for (const obj of objects) {
+    if (obj.type !== 'image' || !obj.patternRepeat || obj.merchiFieldId == null) continue;
+    const field = linked.find(
+      (item) => Number(item?.variationField?.id) === Number(obj.merchiFieldId),
+    )?.variationField;
+    if (!fieldAllowsPatternRepeat(field, template)) obj.patternRepeat = false;
   }
 
   return {

@@ -21,6 +21,7 @@ import {
   FaGripVertical,
   FaImage,
   FaLayerGroup,
+  FaTh,
   FaLock,
   FaPlus,
   FaRedo,
@@ -81,6 +82,7 @@ import {
   upsertGroupTemplateDraft,
 } from '../../utils/draftStorage';
 import { colourPickerList } from '../../utils/colourRepeat';
+import { fieldAllowsPatternRepeat } from '../../utils/patternRepeat';
 import { exportDraftPngs, templateImageSources } from '../../utils/draftExport';
 import { previewColourTemplates } from '../../utils/previewSize';
 import type { PreviewSurfaceBinding } from './DraftProductPreview';
@@ -695,6 +697,14 @@ export default function DraftDesignerSheet({
   );
   const layers = useMemo(() => canvasPaintOrder(state.objects).reverse(), [state.objects]);
   const imagePanelVisible = selected?.type === 'image' || (!selected && imagePanelOpen);
+  const selectedField = selected?.merchiFieldId == null
+    ? null
+    : variationsForGroup(formValues, groupIndex).find(
+      (item: any) => Number(item?.variationField?.id) === Number(selected.merchiFieldId),
+    )?.variationField;
+  const canRepeatPattern = selected?.type === 'image'
+    && Boolean(selected.src)
+    && fieldAllowsPatternRepeat(selectedField, template);
 
   useEffect(() => {
     if (selectedId && !state.objects.some((obj) => obj.id === selectedId)) {
@@ -756,7 +766,8 @@ export default function DraftDesignerSheet({
 
   function layerKind(obj: DraftCanvasObject): string {
     if (obj.type === 'text') return 'Text';
-    return obj.type === 'image' ? 'Image' : 'Colour';
+    if (obj.type === 'image') return obj.patternRepeat ? 'Pattern' : 'Image';
+    return 'Colour';
   }
 
   function setBackgroundColour(fieldId: number, fill: string, index = 0) {
@@ -1769,9 +1780,51 @@ export default function DraftDesignerSheet({
                       )}
                       <span className='merchi-product-draft-layer-text'>
                         <strong>{layerName(selected)}</strong>
-                        <small>Image layer</small>
+                        <small>{selected.patternRepeat ? 'Repeating pattern' : 'Image layer'}</small>
                       </span>
                     </div>
+                  </div>
+                ) : null}
+                {canRepeatPattern && selected?.type === 'image' ? (
+                  <div className='merchi-product-draft-field'>
+                    <span className='merchi-product-draft-field-label'>Pattern</span>
+                    <div className='merchi-product-draft-transform'>
+                      <button
+                        type='button'
+                        className={selected.patternRepeat ? 'is-active' : ''}
+                        aria-pressed={!!selected.patternRepeat}
+                        aria-label='Repeat as pattern'
+                        title='Repeat this artwork across the template'
+                        onClick={() => patchSelected({ patternRepeat: !selected.patternRepeat })}
+                      >
+                        <FaTh />
+                        Repeat
+                      </button>
+                    </div>
+                    {selected.patternRepeat ? (
+                      <>
+                        <p className='merchi-product-draft-layers-hint'>
+                          Drag the artwork to shift the pattern. Resize it to change the size of each repeat.
+                        </p>
+                        <label className='merchi-product-draft-pattern-gap'>
+                          <span>Spacing</span>
+                          <input
+                            type='number'
+                            min={0}
+                            max={2000}
+                            step={1}
+                            aria-label='Pattern spacing'
+                            value={Math.max(0, Math.round(Number(selected.patternGap) || 0))}
+                            onChange={(event) => {
+                              const next = Number(event.target.value);
+                              patchSelected({
+                                patternGap: Number.isFinite(next) ? Math.max(0, Math.min(2000, next)) : 0,
+                              });
+                            }}
+                          />
+                        </label>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </>

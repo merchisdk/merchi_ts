@@ -116,6 +116,11 @@ export interface DraftEditorPermissions {
   allowTextAlign?: boolean;
   allowTextSize?: boolean;
   allowedColours?: string[];
+  /**
+   * File upload and embroidery fields. When true, the customer can repeat
+   * the uploaded artwork as a pattern. Off unless explicitly set.
+   */
+  allowPatternRepeat?: boolean;
 }
 
 export interface DraftFieldBinding {
@@ -155,6 +160,10 @@ export interface DraftCanvasObject {
   align?: string;
   src?: string;
   name?: string;
+  /** When true, this image is tiled across its print region or the template. */
+  patternRepeat?: boolean;
+  /** Space between pattern tiles, in template pixels. Ignored unless patternRepeat is set. */
+  patternGap?: number;
   /** When artworkRole is image_fill, fill is the engraved colour (usually from a linked colour field). */
   engravedDepth?: boolean;
   knockoutRelief?: DraftKnockoutRelief;
