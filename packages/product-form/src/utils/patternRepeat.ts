@@ -43,10 +43,26 @@ export function fieldAllowsPatternRepeat(field: any, template?: any): boolean {
   return editorAllowsPatternRepeat(template, field?.id);
 }
 
+/** Largest gap the spacing field will store, in template pixels. */
+export const MAX_PATTERN_GAP = 2000;
+
 export function patternGapOf(obj: { patternGap?: number } | null | undefined): number {
   const gap = Number(obj?.patternGap);
   if (!Number.isFinite(gap) || gap <= 0) return 0;
-  return Math.min(gap, 2000);
+  return Math.min(gap, MAX_PATTERN_GAP);
+}
+
+/**
+ * Number typed into the spacing field.
+ * Empty or unfinished text is null so the box can be cleared instead of
+ * snapping back to 0.
+ */
+export function patternGapFromInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) return null;
+  return Math.max(0, Math.min(MAX_PATTERN_GAP, next));
 }
 
 export function patternCellSize(obj: {
