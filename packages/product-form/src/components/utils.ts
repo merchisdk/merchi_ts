@@ -169,6 +169,10 @@ VariationFieldClass.property({ type: Number })(
   VariationFieldClass.prototype,
   'optionColumns',
 );
+VariationFieldClass.property({ type: Boolean })(
+  VariationFieldClass.prototype,
+  'showEmbroiderySize',
+);
 
 const merchi = new Merchi();
 

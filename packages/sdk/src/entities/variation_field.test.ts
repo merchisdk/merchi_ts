@@ -6,6 +6,38 @@ test('can make VariationField', () => {
   expect(variationField).toBeTruthy();
 });
 
+test('showEmbroiderySize round trips and stays off the json when absent', () => {
+  const merchi = new Merchi();
+  const hidden = new merchi.VariationField();
+  hidden.fromJson({id: 1, showEmbroiderySize: false});
+  expect(hidden.showEmbroiderySize).toBe(false);
+  expect(hidden.toJson().showEmbroiderySize).toBe(false);
+
+  const shown = new merchi.VariationField();
+  shown.fromJson({id: 2, showEmbroiderySize: true});
+  expect(shown.toJson().showEmbroiderySize).toBe(true);
+
+  const absent = new merchi.VariationField();
+  absent.fromJson({id: 3});
+  expect(absent.showEmbroiderySize).toBeUndefined();
+  expect(absent.toJson()).not.toHaveProperty('showEmbroiderySize');
+});
+
+test('empty embroidery variation keeps a hidden size setting', () => {
+  const merchi = new Merchi();
+  const field = new merchi.VariationField();
+  field.fromJson({
+    id: 9,
+    fieldType: 16,
+    defaultValue: '',
+    variationCost: 0,
+    options: [],
+    showEmbroiderySize: false,
+  });
+  const json = field.buildEmptyVariation().toJson();
+  expect(json.variationField.showEmbroiderySize).toBe(false);
+});
+
 test('colour repeat limits stay numeric', () => {
   const merchi = new Merchi();
   const variationField = new merchi.VariationField();

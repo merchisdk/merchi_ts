@@ -13,6 +13,7 @@ import {
   EmbroideryValue,
   embroideryHex,
   embroideryQualityWarning,
+  embroideryShowsSize,
   embroideryValueJson,
   fitEmbroiderySize,
   parseEmbroideryValue,
@@ -129,6 +130,7 @@ function VariationEmbroideryInput({ disabled, name, variation }: Props) {
   const { setValue, watch } = hookForm;
   const variationField = variation.variationField || {};
   const fileMode = variationField.embroideryInputMode !== 'text';
+  const showSize = embroideryShowsSize(variationField);
   const ratioLocked = variationField.aspectRatioLock == null
     ? true
     : Boolean(variationField.aspectRatioLock);
@@ -443,14 +445,16 @@ function VariationEmbroideryInput({ disabled, name, variation }: Props) {
                     <FaTimes className='close-icon' />
                   </button>
                 </div>
-                <div className='merchi-embroidery-measure' style={{ fontSize: 12 }}>
-                  {measuring ? (
-                    <CgSpinner className='animate_spin' aria-hidden />
-                  ) : null}
-                  {width ? `${width} mm wide` : 'Measuring width…'}
-                  {' · '}
-                  {height ? `${height} mm high` : 'Measuring height…'}
-                </div>
+                {showSize ? (
+                  <div className='merchi-embroidery-measure' style={{ fontSize: 12 }}>
+                    {measuring ? (
+                      <CgSpinner className='animate_spin' aria-hidden />
+                    ) : null}
+                    {width ? `${width} mm wide` : 'Measuring width…'}
+                    {' · '}
+                    {height ? `${height} mm high` : 'Measuring height…'}
+                  </div>
+                ) : null}
                 {threadColours.length > 0 ? (
                   <div
                     className='merchi-embroidery-threads'
@@ -532,34 +536,36 @@ function VariationEmbroideryInput({ disabled, name, variation }: Props) {
           </div>
         </>
       )}
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <label style={{ flex: 1 }}>
-          <span style={{ display: 'block', fontSize: 12 }}>Width (mm)</span>
-          <input
-            className='form-control merchi-embroidery-size-input'
-            type='text'
-            inputMode='decimal'
-            disabled={disabled}
-            placeholder='Width (mm)'
-            value={width}
-            onChange={(event) => updateSize('width', event.target.value)}
-            onBlur={() => commitSize('width')}
-          />
-        </label>
-        <label style={{ flex: 1 }}>
-          <span style={{ display: 'block', fontSize: 12 }}>Height (mm)</span>
-          <input
-            className='form-control merchi-embroidery-size-input'
-            type='text'
-            inputMode='decimal'
-            disabled={disabled}
-            placeholder='Height (mm)'
-            value={height}
-            onChange={(event) => updateSize('height', event.target.value)}
-            onBlur={() => commitSize('height')}
-          />
-        </label>
-      </div>
+      {showSize ? (
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <label style={{ flex: 1 }}>
+            <span style={{ display: 'block', fontSize: 12 }}>Width (mm)</span>
+            <input
+              className='form-control merchi-embroidery-size-input'
+              type='text'
+              inputMode='decimal'
+              disabled={disabled}
+              placeholder='Width (mm)'
+              value={width}
+              onChange={(event) => updateSize('width', event.target.value)}
+              onBlur={() => commitSize('width')}
+            />
+          </label>
+          <label style={{ flex: 1 }}>
+            <span style={{ display: 'block', fontSize: 12 }}>Height (mm)</span>
+            <input
+              className='form-control merchi-embroidery-size-input'
+              type='text'
+              inputMode='decimal'
+              disabled={disabled}
+              placeholder='Height (mm)'
+              value={height}
+              onChange={(event) => updateSize('height', event.target.value)}
+              onBlur={() => commitSize('height')}
+            />
+          </label>
+        </div>
+      ) : null}
       {error ? <div className='text-danger'>{error}</div> : null}
       <VariationError name={name} />
     </div>

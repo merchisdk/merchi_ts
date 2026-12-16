@@ -14,7 +14,12 @@ jest.mock('@merchi/sdk', () => ({
   },
 }));
 
-import { toSelections, clientQuote, PricingRules } from '../runtime/clientPricing';
+import {
+  toSelections,
+  clientQuote,
+  PricingRules,
+  withEmbroideryEstimates,
+} from '../runtime/clientPricing';
 import { createPricing } from '../runtime/pricing';
 
 const RULES: PricingRules = {
@@ -73,6 +78,71 @@ describe('toSelections', () => {
     expect(sel.groups).toEqual([
       { quantity: 2, fieldValues: { 10: { selectedOptionIds: [5] } } },
     ]);
+  });
+});
+
+describe('withEmbroideryEstimates when size inputs are hidden', () => {
+  const rules: PricingRules = {
+    hasGroups: false,
+    fields: [{ id: 16, isSelectable: false, fieldType: 16 }],
+    groupFields: [],
+  };
+
+  afterEach(() => {
+    delete (global as Record<string, unknown>).fetch;
+  });
+
+  it('fills measured width, height, and coverage from the artwork', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        widthMm: 48,
+        heightMm: 12,
+        coverage: 0.35,
+        colours: ['#111111'],
+      }),
+    });
+    (global as Record<string, unknown>).fetch = fetchMock;
+    const job = await withEmbroideryEstimates('https://api.example/v6', rules, {
+      variations: [{
+        variationField: { id: 16, fieldType: 16, showEmbroiderySize: false },
+        value: JSON.stringify({ colours: ['#111111'] }),
+        variationFiles: [{ id: 'logo' }],
+      }],
+    });
+    const parsed = JSON.parse(String(job.variations?.[0].value));
+    expect(parsed.widthMm).toBe(48);
+    expect(parsed.heightMm).toBe(12);
+    expect(parsed.coverage).toBe(0.35);
+    const sel = toSelections(job, rules);
+    expect(sel.fieldValues[16].coverage).toBe(0.35);
+    expect(JSON.parse(String(sel.fieldValues[16].value)).widthMm).toBe(48);
+    expect(JSON.parse(String(sel.fieldValues[16].value)).heightMm).toBe(12);
+  });
+
+  it('keeps a draft template size instead of clearing it', async () => {
+    const value = JSON.stringify({
+      widthMm: 90,
+      heightMm: 15,
+      coverage: 0.2,
+      colours: ['#222222'],
+    });
+    const fetchMock = jest.fn();
+    (global as Record<string, unknown>).fetch = fetchMock;
+    const job = await withEmbroideryEstimates('https://api.example/v6', rules, {
+      variations: [{
+        variationField: { id: 16, fieldType: 16, showEmbroiderySize: false },
+        value,
+        variationFiles: [{ id: 'art' }],
+      }],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(job.variations?.[0].value).toBe(value);
+    const sel = toSelections(job, rules);
+    const parsed = JSON.parse(String(sel.fieldValues[16].value));
+    expect(parsed.widthMm).toBeGreaterThan(0);
+    expect(parsed.heightMm).toBeGreaterThan(0);
+    expect(sel.fieldValues[16].coverage).toBe(0.2);
   });
 });
 

@@ -23,6 +23,13 @@ export function embroideryHex(value: string): string {
   return '#111111';
 }
 
+/** Absent, null, and true keep the height and width inputs visible. */
+export function embroideryShowsSize(
+  field: { showEmbroiderySize?: boolean | null } | null | undefined,
+): boolean {
+  return field?.showEmbroiderySize !== false;
+}
+
 export function parseEmbroideryValue(value: any): EmbroideryValue | null {
   if (value == null || value === '') return null;
   if (typeof value === 'object') return value;
