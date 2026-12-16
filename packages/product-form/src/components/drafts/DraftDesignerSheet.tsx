@@ -82,7 +82,11 @@ import {
   upsertGroupTemplateDraft,
 } from '../../utils/draftStorage';
 import { colourPickerList } from '../../utils/colourRepeat';
-import { fieldAllowsPatternRepeat } from '../../utils/patternRepeat';
+import {
+  MAX_PATTERN_GAP,
+  fieldAllowsPatternRepeat,
+  patternGapFromInput,
+} from '../../utils/patternRepeat';
 import { exportDraftPngs, templateImageSources } from '../../utils/draftExport';
 import { previewColourTemplates } from '../../utils/previewSize';
 import type { PreviewSurfaceBinding } from './DraftProductPreview';
@@ -298,6 +302,41 @@ function visualTextSize(obj: DraftCanvasObject): { width: number; height: number
     width: obj.width * Math.abs(Number(obj.scaleX) || 1),
     height: obj.height * Math.abs(Number(obj.scaleY) || 1),
   };
+}
+
+function PatternSpacingField({
+  gap,
+  onChange,
+}: {
+  gap: number;
+  onChange: (gap: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  const committed = Math.max(0, Math.round(Number(gap) || 0));
+  return (
+    <label className='merchi-product-draft-pattern-gap'>
+      <span>Spacing</span>
+      <input
+        type='number'
+        min={0}
+        max={MAX_PATTERN_GAP}
+        step={1}
+        inputMode='numeric'
+        aria-label='Pattern spacing'
+        value={text ?? String(committed)}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setText(raw);
+          const next = patternGapFromInput(raw);
+          if (next != null) onChange(next);
+        }}
+        onBlur={() => {
+          if (text != null && patternGapFromInput(text) == null) onChange(0);
+          setText(null);
+        }}
+      />
+    </label>
+  );
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -1806,23 +1845,10 @@ export default function DraftDesignerSheet({
                         <p className='merchi-product-draft-layers-hint'>
                           Drag the artwork to shift the pattern. Resize it to change the size of each repeat.
                         </p>
-                        <label className='merchi-product-draft-pattern-gap'>
-                          <span>Spacing</span>
-                          <input
-                            type='number'
-                            min={0}
-                            max={2000}
-                            step={1}
-                            aria-label='Pattern spacing'
-                            value={Math.max(0, Math.round(Number(selected.patternGap) || 0))}
-                            onChange={(event) => {
-                              const next = Number(event.target.value);
-                              patchSelected({
-                                patternGap: Number.isFinite(next) ? Math.max(0, Math.min(2000, next)) : 0,
-                              });
-                            }}
-                          />
-                        </label>
+                        <PatternSpacingField
+                          gap={Number(selected.patternGap) || 0}
+                          onChange={(patternGap) => patchSelected({ patternGap })}
+                        />
                       </>
                     ) : null}
                   </div>

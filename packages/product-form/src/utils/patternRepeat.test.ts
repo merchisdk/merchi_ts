@@ -4,6 +4,7 @@ import {
   fieldAllowsPatternRepeat,
   paintRepeatingPattern,
   patternCoverageForObject,
+  patternGapFromInput,
   patternPlacements,
 } from './patternRepeat';
 
@@ -102,6 +103,17 @@ test('a tiny tile still covers the template without exceeding the tile cap', () 
   const maxY = Math.max(...places.map((place) => place.y));
   expect(maxX).toBeGreaterThan(2000);
   expect(maxY).toBeGreaterThan(2000);
+});
+
+test('spacing input can be cleared and still clamps a typed number', () => {
+  expect(patternGapFromInput('')).toBeNull();
+  expect(patternGapFromInput('   ')).toBeNull();
+  expect(patternGapFromInput('-')).toBeNull();
+  expect(patternGapFromInput('0')).toBe(0);
+  expect(patternGapFromInput('12')).toBe(12);
+  expect(patternGapFromInput('12.5')).toBe(12.5);
+  expect(patternGapFromInput('-4')).toBe(0);
+  expect(patternGapFromInput('9000')).toBe(2000);
 });
 
 test('paint draws one copy per placement and skips pattern mode when it is off', () => {
