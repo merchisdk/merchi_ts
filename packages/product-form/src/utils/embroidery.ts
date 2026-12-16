@@ -1,3 +1,5 @@
+import { costsAtQuantity } from './quantityAdjustedCosts';
+
 export const EMBROIDERY = 16;
 export const MIN_EMBROIDERY_DPI = 100;
 
@@ -167,5 +169,114 @@ export function embroideryPixels(
   return {
     width: (widthMm / realW) * artW,
     height: (heightMm / realH) * artH,
+  };
+}
+
+export interface EmbroideryCostEstimate {
+  onceOffCost: number;
+  unitCost: number;
+}
+
+export interface EmbroideryCostOptions {
+  /** Uploaded artwork. A file with an id counts as a design. */
+  variationFiles?: unknown;
+  /** Explicit colour count, including 0, wins over the saved colour list. */
+  colourCount?: number | null;
+  /** Overrides coverage stored on the value. */
+  coverage?: number | null;
+  /**
+   * Quantity used for digitizing, stitch, and colour discount tiers.
+   * Omitted quantities are priced as 1.
+   */
+  quantity?: number;
+}
+
+/** Same file check as pricing selections: an id or nested file means artwork is attached. */
+function embroideryArtworkPresent(files: unknown): boolean {
+  if (!Array.isArray(files)) return false;
+  return files.some((file) => file && (file.id || file.file));
+}
+
+function pricedComponent(
+  field: any,
+  costKey: string,
+  unitKey: string,
+  costGroupKey: string,
+  unitGroupKey: string,
+  quantity: number,
+) {
+  return costsAtQuantity(
+    {
+      variationCost: field?.[costKey] || 0,
+      variationUnitCost: field?.[unitKey] || 0,
+      variationCostDiscountGroup: field?.[costGroupKey] ?? null,
+      variationUnitCostDiscountGroup: field?.[unitGroupKey] ?? null,
+    },
+    quantity,
+  );
+}
+
+/**
+ * Live once-off and per-unit cost for an Embroidery field.
+ *
+ * Matches `@merchi/sdk` `embroideryCostFactor`: no charge until the design has
+ * a size, coverage, and wording, artwork, or at least one colour; stitch count
+ * is width × height × coverage × density (default 2.5) per thousand stitches;
+ * digitizing, stitch, and colour rates (including negative digitizing offsets
+ * and their discount tiers) are added together.
+ */
+export function estimateEmbroideryCosts(
+  variationField: any,
+  value: any,
+  options: EmbroideryCostOptions = {},
+): EmbroideryCostEstimate {
+  const zeros = { onceOffCost: 0, unitCost: 0 };
+  const parsed = parseEmbroideryValue(value);
+  const width = Number(parsed?.widthMm);
+  const height = Number(parsed?.heightMm);
+  const coverage = Number(options.coverage ?? parsed?.coverage);
+  const savedColours = parsed?.colours;
+  const colourCount = Number(
+    options.colourCount ?? (Array.isArray(savedColours) ? savedColours.length : 0),
+  );
+  const hasDesign =
+    Boolean(String(parsed?.text || '').trim()) ||
+    embroideryArtworkPresent(options.variationFiles) ||
+    colourCount > 0;
+  if (!(width > 0) || !(height > 0) || !(coverage > 0) || !hasDesign) return zeros;
+
+  const density = Number(variationField?.stitchDensity) > 0
+    ? Number(variationField.stitchDensity)
+    : 2.5;
+  const thousands = Math.round(width * height * coverage * density) / 1000;
+  const requestedQuantity = Number(options.quantity);
+  const quantity = Number.isFinite(requestedQuantity) ? requestedQuantity : 1;
+  const field = variationField || {};
+  const digitizing = costsAtQuantity(field, quantity);
+  const stitch = pricedComponent(
+    field,
+    'stitchVariationCost',
+    'stitchVariationUnitCost',
+    'stitchVariationCostDiscountGroup',
+    'stitchVariationUnitCostDiscountGroup',
+    quantity,
+  );
+  const colour = pricedComponent(
+    field,
+    'colourVariationCost',
+    'colourVariationUnitCost',
+    'colourVariationCostDiscountGroup',
+    'colourVariationUnitCostDiscountGroup',
+    quantity,
+  );
+  return {
+    onceOffCost:
+      digitizing.onceOffCost +
+      stitch.onceOffCost * thousands +
+      colour.onceOffCost * colourCount,
+    unitCost:
+      digitizing.unitCost +
+      stitch.unitCost * thousands +
+      colour.unitCost * colourCount,
   };
 }

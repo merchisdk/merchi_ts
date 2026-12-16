@@ -2,6 +2,12 @@ import * as React from 'react';
 import { useWatch } from 'react-hook-form';
 import { variationCostDetail } from './utils';
 import { estimateAreaCosts } from '../utils/area';
+import { estimateEmbroideryCosts } from '../utils/embroidery';
+import {
+  displayQuantity,
+  groupIndexFromVariationName,
+} from '../utils/quantityAdjustedCosts';
+import { productHasGroups } from '../utils/products';
 import { costsFromSelectedOptions } from '../utils/selectedVariationCosts';
 import { FieldType } from '../utils/types';
 import { useMerchiFormContext } from '../context/MerchiProductFormProvider';
@@ -28,7 +34,12 @@ function VariationLabel({
 }: Props) {
   const { cost, variationField = {} } = variation;
   const { instructions, sellerProductEditable } = variationField;
-  const { control, hideCost, loading } = useMerchiFormContext();
+  const { control, hideCost, loading, product } = useMerchiFormContext();
+  const fieldType = Number(variationField?.fieldType);
+  const isEmbroidery = fieldType === FieldType.EMBROIDERY;
+  const fileMode = isEmbroidery && variationField?.embroideryInputMode !== 'text';
+  const groupIndex = isEmbroidery ? groupIndexFromVariationName(name || '') : null;
+  const hasGroups = isEmbroidery && productHasGroups(product);
   const watchedValue = useWatch({
     control,
     name: name ? `${name}.value` : 'value',
@@ -39,26 +50,70 @@ function VariationLabel({
     name: name ? `${name}.selectedOptions` : 'selectedOptions',
     disabled: !name,
   });
+  const watchedFiles = useWatch({
+    control,
+    name: name ? `${name}.variationFiles` : 'variationFiles',
+    disabled: !name || !fileMode,
+  });
+  const watchedQuantity = useWatch({
+    control,
+    name:
+      groupIndex != null
+        ? `variationsGroups.${groupIndex}.quantity`
+        : 'quantity',
+    disabled: !isEmbroidery || (groupIndex == null && hasGroups),
+  });
+  const watchedGroups = useWatch({
+    control,
+    name: 'variationsGroups',
+    disabled: !isEmbroidery || groupIndex != null || !hasGroups,
+  });
   const variationForCosts = {
     ...variation,
     selectedOptions: watchedSelectedOptions ?? variation.selectedOptions,
   };
   const liveValue = name ? watchedValue : variation.value;
+  const liveFiles = fileMode
+    ? (name ? (watchedFiles ?? variation.variationFiles) : variation.variationFiles)
+    : variation.variationFiles;
+  const quantity = isEmbroidery
+    ? displayQuantity({
+        groupIndex,
+        groupQuantity: watchedQuantity,
+        groups: watchedGroups,
+        jobQuantity: watchedQuantity,
+        hasGroups,
+      })
+    : undefined;
   const areaCosts =
-    Number(variationField?.fieldType) === FieldType.AREA
+    fieldType === FieldType.AREA
       ? estimateAreaCosts(variationField, liveValue)
       : null;
+  const embroideryCosts = isEmbroidery
+    ? estimateEmbroideryCosts(variationField, liveValue, {
+        variationFiles: liveFiles,
+        quantity,
+      })
+    : null;
+  const currency = variationField?.currency || variation.currency;
   const costSource = areaCosts
     ? {
         ...variationForCosts,
         onceOffCost: areaCosts.onceOffCost,
         unitCost: areaCosts.unitCost,
-        currency: variationField?.currency || variation.currency,
+        currency,
       }
-    : {
-        ...variationForCosts,
-        ...costsFromSelectedOptions(variationForCosts, liveValue),
-      };
+    : embroideryCosts
+      ? {
+          ...variationForCosts,
+          onceOffCost: embroideryCosts.onceOffCost,
+          unitCost: embroideryCosts.unitCost,
+          currency,
+        }
+      : {
+          ...variationForCosts,
+          ...costsFromSelectedOptions(variationForCosts, liveValue),
+        };
   const { onceOffCost, unitCost } = costSource;
   const hasExtraCost = Number(onceOffCost) > 0 || Number(unitCost) > 0;
   return (
