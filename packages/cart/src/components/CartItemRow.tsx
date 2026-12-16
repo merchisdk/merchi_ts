@@ -108,6 +108,7 @@ function CartItemRow({ cartItem, index }: Props) {
     setCartItem,
     tabs,
     setTabs,
+    recalculateShipmentQuotes,
 
     showCartItemInfo,
   } = useCartContext();
@@ -131,8 +132,10 @@ function CartItemRow({ cartItem, index }: Props) {
       (cartEnt as any).cartItems = cartItems;
       const r = await cartEnt.save({embed: cartEmbed});
       const cartJson = r.toJson();
-      const needsShipping = cartItemsNeedShipment(cartJson);
-      setCart({...cartJson});
+      const groups = await recalculateShipmentQuotes?.(cartJson);
+      const nextCart = groups ? { ...cartJson, shipmentGroups: groups } : cartJson;
+      const needsShipping = cartItemsNeedShipment(nextCart);
+      setCart({...nextCart});
       if (cart.cartItems.length === 0) {
         setTabs([...initTabs]);
       } else {
@@ -141,7 +144,7 @@ function CartItemRow({ cartItem, index }: Props) {
           if (cart.cartItems.length) {
             const _tabs = [...tabs];
             _tabs[1] = setDisableTab(tabShipment, false);
-            if (cartHasShippmentGroupsAndAllHaveSelectedGroups(cartJson)) {
+            if (cartHasShippmentGroupsAndAllHaveSelectedGroups(nextCart)) {
               _tabs[2] = setDisableTab(tabCheckout, false);
             }
             setTabs([..._tabs]);

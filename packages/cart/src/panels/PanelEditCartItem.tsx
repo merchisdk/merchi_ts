@@ -52,8 +52,10 @@ function PanelEditCartItem({ cart }: Props) {
     classNameBtnEditCartItem,
     apiUrl,
     refetchCart,
+    recalculateShipmentQuotes,
     setActiveTabIndex,
     setCartItem,
+    setCart,
   } = useCartContext();
   const [loading, setLoading] = useState(false);
   const [customFormActive, setCustomFormActive] = useState(false);
@@ -86,8 +88,16 @@ function PanelEditCartItem({ cart }: Props) {
       // Save changes to the Cart Item
       await cartItemEnt.save();
 
-      // Refetch the Cart and all it's relationships
-      await refetchCart();
+      // Refetch the Cart and all it's relationships, then quote shipping
+      // again when a previous quote no longer matches this line.
+      const updated = await refetchCart();
+      const groups = updated ? await recalculateShipmentQuotes?.(updated) : undefined;
+      if (updated && groups) {
+        setCart((current: any) => current?.id === updated.id ? {
+          ...current,
+          shipmentGroups: groups,
+        } : current);
+      }
 
       // Show success alert
       alertSuccess('Item updated.');
