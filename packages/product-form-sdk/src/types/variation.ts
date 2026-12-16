@@ -25,6 +25,11 @@ export interface VariationFieldJson {
   colourVariationCost?: number;
   colourVariationUnitCost?: number;
   embroideryInputMode?: string;
+  /**
+   * False hides the height and width inputs. Absent, null, or true keeps
+   * them visible. Pricing still uses the saved width, height, and coverage.
+   */
+  showEmbroiderySize?: boolean | null;
   stitchDensity?: number;
   stitchVariationCost?: number;
   stitchVariationUnitCost?: number;

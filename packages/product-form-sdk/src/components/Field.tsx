@@ -17,6 +17,7 @@ import {
   stepInDisplayUnit,
   unitLabel,
 } from '../helpers/area.js';
+import { embroideryShowsSize } from '../helpers/embroidery.js';
 import { formatCurrency } from '../helpers/format.js';
 
 const FIELD = {
@@ -58,6 +59,7 @@ function EmbroideryFieldControl({
 }) {
   const saved = parseEmbroideryValue(value);
   const fileMode = field.embroideryInputMode !== 'text';
+  const showSize = embroideryShowsSize(field);
   const write = (patch: Record<string, unknown>) => {
     onChange(JSON.stringify({ ...saved, ...patch }));
   };
@@ -65,7 +67,9 @@ function EmbroideryFieldControl({
     <div>
       {fileMode ? (
         <p style={{ fontFamily: theme.font, fontSize: 13, color: theme.muted, margin: '0 0 8px' }}>
-          Upload the logo on the live product form. Adjust the size here when the measured size should change the price.
+          {showSize
+            ? 'Upload the logo on the live product form. Adjust the size here when the measured size should change the price.'
+            : 'Upload the logo on the live product form.'}
         </p>
       ) : (
         <input
@@ -76,26 +80,28 @@ function EmbroideryFieldControl({
           style={{ ...inputStyle(), marginBottom: 8 }}
         />
       )}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input
-          type="number"
-          min={0}
-          placeholder="Width (mm)"
-          aria-label="Width (mm)"
-          value={saved.widthMm ?? ''}
-          onChange={(event) => write({ widthMm: Number(event.target.value) || undefined })}
-          style={inputStyle()}
-        />
-        <input
-          type="number"
-          min={0}
-          placeholder="Height (mm)"
-          aria-label="Height (mm)"
-          value={saved.heightMm ?? ''}
-          onChange={(event) => write({ heightMm: Number(event.target.value) || undefined })}
-          style={inputStyle()}
-        />
-      </div>
+      {showSize ? (
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="number"
+            min={0}
+            placeholder="Width (mm)"
+            aria-label="Width (mm)"
+            value={saved.widthMm ?? ''}
+            onChange={(event) => write({ widthMm: Number(event.target.value) || undefined })}
+            style={inputStyle()}
+          />
+          <input
+            type="number"
+            min={0}
+            placeholder="Height (mm)"
+            aria-label="Height (mm)"
+            value={saved.heightMm ?? ''}
+            onChange={(event) => write({ heightMm: Number(event.target.value) || undefined })}
+            style={inputStyle()}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

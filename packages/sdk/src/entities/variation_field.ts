@@ -215,6 +215,14 @@ export class VariationField extends Entity {
   @VariationField.property()
   public embroideryInputMode?: string;
 
+  /**
+   * Embroidery only. False hides the width and height inputs and the
+   * measured size under the artwork. Absent, null, or true keeps them
+   * visible. Width, height, and coverage are still stored for pricing.
+   */
+  @VariationField.property({type: Boolean})
+  public showEmbroiderySize?: boolean | null;
+
   @VariationField.property({type: Number})
   public stitchDensity?: number;
 
