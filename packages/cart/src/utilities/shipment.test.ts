@@ -1,5 +1,7 @@
 import {
   checkoutShipmentHydrationAction,
+  shipmentAlreadyQuoted,
+  shipmentGroupsCoverShippingItems,
   shipmentGroupsHaveQuotes,
 } from './shipment';
 
@@ -22,6 +24,40 @@ describe('shipmentGroupsHaveQuotes', () => {
     expect(
       shipmentGroupsHaveQuotes([{ quotes: [] }, { quotes: [{ id: 1 }] }])
     ).toBe(true);
+  });
+});
+
+describe('shipmentGroupsCoverShippingItems', () => {
+  const shippingItem = { id: 7, product: { needsShipping: true } };
+
+  it('is true when nothing in the cart needs shipping', () => {
+    expect(shipmentGroupsCoverShippingItems(
+      [{ id: 7, product: { needsShipping: false } }],
+      [],
+    )).toBe(true);
+  });
+
+  it('is false when a shipping item is missing from the quoted groups', () => {
+    expect(shipmentGroupsCoverShippingItems(
+      [shippingItem, { id: 8, product: { needsShipping: true } }],
+      [{ cartItems: [{ id: 7 }], quotes: [{ id: 1 }] }],
+    )).toBe(false);
+  });
+
+  it('is true when every shipping item is in a group', () => {
+    expect(shipmentGroupsCoverShippingItems(
+      [shippingItem],
+      [{ cartItems: [{ id: 7 }], quotes: [{ id: 1 }] }],
+    )).toBe(true);
+  });
+});
+
+describe('shipmentAlreadyQuoted', () => {
+  it('is true once an address or a shipment group exists', () => {
+    expect(shipmentAlreadyQuoted(null)).toBe(false);
+    expect(shipmentAlreadyQuoted({})).toBe(false);
+    expect(shipmentAlreadyQuoted({ receiverAddress: savedAddress })).toBe(true);
+    expect(shipmentAlreadyQuoted({ shipmentGroups: [{ id: 1 }] })).toBe(true);
   });
 });
 
@@ -52,6 +88,31 @@ describe('checkoutShipmentHydrationAction', () => {
         cartAddress: savedAddress,
         savedAddress,
         shipmentGroups: [{ quotes: [{ id: 9 }] }],
+      })
+    ).toBe(null);
+  });
+
+  it('refreshes quotes when a new shipping item is not in a group', () => {
+    expect(
+      checkoutShipmentHydrationAction({
+        cartAddress: savedAddress,
+        savedAddress,
+        cartItems: [
+          { id: 7, product: { needsShipping: true } },
+          { id: 8, product: { needsShipping: true } },
+        ],
+        shipmentGroups: [{ quotes: [{ id: 9 }], cartItems: [{ id: 7 }] }],
+      })
+    ).toBe('refresh-quotes');
+  });
+
+  it('does nothing when the quoted groups already cover every shipping item', () => {
+    expect(
+      checkoutShipmentHydrationAction({
+        cartAddress: savedAddress,
+        savedAddress,
+        cartItems: [{ id: 7, product: { needsShipping: true } }],
+        shipmentGroups: [{ quotes: [{ id: 9 }], cartItems: [{ id: 7 }] }],
       })
     ).toBe(null);
   });

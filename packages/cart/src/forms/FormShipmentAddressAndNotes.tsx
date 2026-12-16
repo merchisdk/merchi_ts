@@ -141,6 +141,7 @@ export function ActiveFormShipmentAddressAndNotes() {
       cartAddress: cart?.receiverAddress,
       savedAddress: draft.address,
       shipmentGroups: cart?.shipmentGroups,
+      cartItems: cart?.cartItems,
     });
     if (!action) return;
     hydratedShipmentOptionsRef.current = true;
@@ -153,6 +154,7 @@ export function ActiveFormShipmentAddressAndNotes() {
     }
   }, [
     cart?.id,
+    cart?.cartItems,
     cart?.receiverAddress,
     cart?.shipmentGroups,
     domainId,

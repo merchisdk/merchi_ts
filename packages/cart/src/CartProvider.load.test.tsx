@@ -379,6 +379,41 @@ describe('cart load and replacement failures', () => {
     expect(mockCreateItem).toHaveBeenCalledTimes(1);
     expect(onSuccess).toHaveBeenCalledWith({ id: 7, cart: { id: 99 } });
     expect(onError).not.toHaveBeenCalled();
+    expect(mockShipmentQuotes).not.toHaveBeenCalled();
+  });
+  it('recalculates shipment quotes after a product is added to a quoted cart', async () => {
+    mockGet.mockResolvedValue({
+      toJson: () => ({
+        id: 42,
+        token: 'visible-token',
+        isTest: false,
+        receiverAddress: { city: 'Melbourne', country: 'AU' },
+        cartItems: [{ id: 7, product: { needsShipping: true } }],
+        shipmentGroups: [{ id: 1, cartItems: [{ id: 7 }], quotes: [{ id: 3 }] }],
+      }),
+    });
+    await act(async () => root.render(
+      <CartProvider domainId={5} createCartAndCookie={() => {}}><Probe /></CartProvider>,
+    ));
+    mockShipmentQuotes.mockResolvedValue({
+      shipmentGroups: [{ id: 2, cartItems: [{ id: 7 }, { id: 8 }] }],
+    });
+    const onSuccess = jest.fn(), onError = jest.fn();
+
+    await act(async () => {
+      await (window as any).addCartItem({ product: { id: 44 }, quantity: 1 }, onSuccess, onError);
+    });
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalled();
+    expect(mockShipmentQuotes).toHaveBeenCalledWith(
+      'visible-token',
+      '/generate-cart-shipment-quotes/42/',
+      { method: 'GET' },
+    );
+    expect(context.cart.shipmentGroups).toEqual([
+      { id: 2, cartItems: [{ id: 7 }, { id: 8 }] },
+    ]);
   });
   it('rejects a direct item operation when initialization fails without posting an item', async () => {
     setUserAgent(headlessUserAgent);

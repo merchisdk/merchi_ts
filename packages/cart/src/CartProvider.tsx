@@ -30,6 +30,7 @@ import {
 import { isAutomatedClient } from './utilities/automatedClient';
 import { canReplaceMissingCart } from './utilities/cartLoadFailure';
 import { getCheckoutCartClient } from './utilities/checkoutCartClient';
+import { shipmentAlreadyQuoted } from './utilities/shipment';
 import {
   appendJobSourceToFormData,
   captureAndReadJobSource,
@@ -178,7 +179,7 @@ export interface PropsCart {
   closeClearCart: () => void;
 
   setCartComplete: () => void;
-  refetchCart: () => void;
+  refetchCart: () => Promise<any>;
 
   createCartAndCookie: (callback?: () => void) => void;
 
@@ -189,6 +190,7 @@ export interface PropsCart {
   loading: boolean;
 
   getCartShipmentOptions?: () => void;
+  recalculateShipmentQuotes?: (sourceCart: any) => Promise<any[] | undefined>;
 }
 
 const CartContext = createContext<PropsCart>({
@@ -323,7 +325,7 @@ const CartContext = createContext<PropsCart>({
   closeClearCart: console.log,
 
   setCartComplete: console.log,
-  refetchCart: console.log,
+  refetchCart: async () => undefined,
   createCartAndCookie: console.log,
 
   loadingTotals: false,
@@ -332,6 +334,7 @@ const CartContext = createContext<PropsCart>({
   loading: false,
 
   getCartShipmentOptions: console.log,
+  recalculateShipmentQuotes: async () => undefined,
 });
 
 export const useCartContext = () => useContext(CartContext);
@@ -857,6 +860,34 @@ const CartProvider = ({
     }
   }
 
+  async function recalculateShipmentQuotes(sourceCart: any) {
+    const cartId = sourceCart?.id;
+    if (!cartId || sourceCart.invoice?.unpaid === false) return undefined;
+    if (!shipmentAlreadyQuoted(sourceCart)) return undefined;
+
+    setFetchingShipmentGroups(true);
+    try {
+      const shipmentApi = await getCheckoutCartClient(sourceCart, domainId, merchi.backendUri);
+      if (!shipmentApi) {
+        alertError('Unable to update shipping. Choose shipping again before paying.');
+        return undefined;
+      }
+      const cartWithGroups = await shipmentApi.authenticatedFetch(
+        `/generate-cart-shipment-quotes/${cartId}/`,
+        { method: 'GET' }
+      );
+      return cartWithGroups.shipmentGroups || [];
+    } catch (e: any) {
+      reportCartFailure(e, CART_FAILURE_SOURCES.shipping);
+      alertError(
+        e.errorMessage || e.message || 'Unable to update shipping. Choose shipping again before paying.'
+      );
+      return undefined;
+    } finally {
+      setFetchingShipmentGroups(false);
+    }
+  }
+
   async function getCartShipmentOptions() {
     const cartId = cart?.id;
     if (!cartId) return;
@@ -922,7 +953,7 @@ const CartProvider = ({
   }
 
   async function refetchCart() {
-    await actionGetMerchiCart();
+    return await actionGetMerchiCart();
   }
 
   const [invoiceJson, setInvoiceJson] = useState({});
@@ -959,6 +990,13 @@ const CartProvider = ({
       }
       const item = await cartItemEnt.create();
       const itemJson = await item.toJson();
+      const groups = await recalculateShipmentQuotes(readyCart);
+      if (groups) {
+        setCart((current: any) => current?.id === readyCart.id ? {
+          ...current,
+          shipmentGroups: groups,
+        } : current);
+      }
       onSuccess(itemJson);
     } catch(e: any) {
       reportAddCartItemFailure(e, onError);
@@ -1156,6 +1194,7 @@ const CartProvider = ({
         setActiveTabAndEditDisabled,
 
         getCartShipmentOptions, // refetch of the shipment quote options
+        recalculateShipmentQuotes,
       } as PropsCart}
     >
       {children}
