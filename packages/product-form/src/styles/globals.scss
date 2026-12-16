@@ -2549,6 +2549,29 @@
   font-size: 0.9rem;
 }
 
+.merchi-product-draft-pattern-gap {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.merchi-product-draft-pattern-gap span {
+  color: var(--merchi-draft-muted);
+  font-size: 0.85rem;
+}
+
+.merchi-product-draft-pattern-gap input {
+  width: 5.5rem;
+  min-height: 40px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--merchi-draft-border);
+  border-radius: 0.6rem;
+  background: var(--merchi-draft-raised);
+  color: inherit;
+  font: inherit;
+}
+
 .merchi-product-draft-transform {
   display: flex;
   gap: 0.5rem;

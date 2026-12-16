@@ -1154,6 +1154,47 @@ test('uploads stay ratio locked unless the template explicitly unlocks them', ()
   expect(kept.objects.find((obj) => obj.type === 'image')?.lockAspectRatio).toBe(false);
 });
 
+test('pattern repeat stays only while the upload or embroidery field allows it', () => {
+  const template = {
+    width: 400,
+    height: 200,
+    editedByVariationFields: [{ id: 3 }, { id: 16 }],
+    customisationMap: {
+      fieldBindings: [{ fieldId: 16, role: 'image', editor: { allowPatternRepeat: true } }],
+    },
+  };
+  const upload = {
+    variationField: { id: 3, fieldType: FieldType.FILE_UPLOAD },
+    variationFiles: [{ viewUrl: 'https://cdn.example/a.png' }],
+  };
+  const embroidery = {
+    variationField: { id: 16, fieldType: FieldType.EMBROIDERY, embroideryInputMode: 'file' },
+    variationFiles: [{ viewUrl: 'https://cdn.example/b.png' }],
+    value: '',
+  };
+  const seeded = seedOrSyncCanvas(null, template, [upload, embroidery]);
+  for (const obj of seeded.objects) {
+    if (obj.type === 'image') obj.patternRepeat = true;
+  }
+  const kept = seedOrSyncCanvas(seeded, template, [
+    {
+      ...upload,
+      variationField: { ...upload.variationField, allowPatternRepeat: true },
+    },
+    embroidery,
+  ]);
+  expect(kept.objects.find((obj) => obj.merchiFieldId === 3)?.patternRepeat).toBe(true);
+  expect(kept.objects.find((obj) => obj.merchiFieldId === 16)?.patternRepeat).toBe(true);
+
+  const clearedUpload = seedOrSyncCanvas(kept, template, [upload, embroidery]);
+  expect(clearedUpload.objects.find((obj) => obj.merchiFieldId === 3)?.patternRepeat).toBe(false);
+  expect(clearedUpload.objects.find((obj) => obj.merchiFieldId === 16)?.patternRepeat).toBe(true);
+
+  const noEditor = { ...template, customisationMap: { fieldBindings: [] } };
+  const bothOff = seedOrSyncCanvas(kept, noEditor, [upload, embroidery]);
+  expect(bothOff.objects.filter((obj) => obj.type === 'image').every((obj) => !obj.patternRepeat)).toBe(true);
+});
+
 test('canvasHasCustomerArt ignores band colour rectangles', () => {
   expect(canvasHasCustomerArt({
     objects: [{ type: 'rect', fill: '#ff0000' }],

@@ -1,8 +1,10 @@
 import {
   engravedReliefForObject,
   knockoutOptionsForRender,
+  movementLimitForObject,
   usesImageKnockout,
 } from './draftTemplates';
+import { patternCoverageForObject, patternPlacements } from './patternRepeat';
 import { renderTextMaskCanvas } from './engravedEffect';
 import {
   knockoutHasRelief,
@@ -277,8 +279,15 @@ export function drawPrintReliefBumpMap(
   for (const obj of printObjects(state)) {
     const relief = reliefForObject(obj, options?.template);
     if (relief === 'flat') continue;
-    const width = Math.max(1, Math.round((obj.width || 0) * scaleX));
-    const height = Math.max(1, Math.round((obj.height || 0) * scaleY));
+    const repeating = Boolean(obj.patternRepeat);
+    const cellWidth = repeating
+      ? Math.abs((obj.width || 0) * (Number(obj.scaleX) || 1))
+      : (obj.width || 0);
+    const cellHeight = repeating
+      ? Math.abs((obj.height || 0) * (Number(obj.scaleY) || 1))
+      : (obj.height || 0);
+    const width = Math.max(1, Math.round(cellWidth * scaleX));
+    const height = Math.max(1, Math.round(cellHeight * scaleY));
     const mask = reliefMaskForObject(obj, images, state, options?.template);
     if (!mask) continue;
 
@@ -305,21 +314,31 @@ export function drawPrintReliefBumpMap(
     local.fill(PRINT_RELIEF_BUMP_FLAT);
     writeSoftReliefHeight(local, alphaField, width, height, relief, depth, blur);
 
-    const originX = Math.round(((obj.x || 0) - area.x) * scaleX);
-    const originY = Math.round(((obj.y || 0) - area.y) * scaleY);
-    for (let y = 0; y < height; y += 1) {
-      const destY = originY + y;
-      if (destY < 0 || destY >= destHeight) continue;
-      for (let x = 0; x < width; x += 1) {
-        const destX = originX + x;
-        if (destX < 0 || destX >= destWidth) continue;
-        const value = local[(y * width + x) * 4];
-        if (value === PRINT_RELIEF_BUMP_FLAT) continue;
-        const offset = (destY * destWidth + destX) * 4;
-        layer.data[offset] = value;
-        layer.data[offset + 1] = value;
-        layer.data[offset + 2] = value;
-        layer.data[offset + 3] = 255;
+    const coverage = patternCoverageForObject(
+      Number(state?.width) || area.width,
+      Number(state?.height) || area.height,
+      movementLimitForObject(options?.template, obj),
+    );
+    const places = repeating
+      ? patternPlacements(obj, coverage)
+      : [{ x: obj.x || 0, y: obj.y || 0 }];
+    for (const place of places) {
+      const originX = Math.round(((place.x || 0) - area.x) * scaleX);
+      const originY = Math.round(((place.y || 0) - area.y) * scaleY);
+      for (let y = 0; y < height; y += 1) {
+        const destY = originY + y;
+        if (destY < 0 || destY >= destHeight) continue;
+        for (let x = 0; x < width; x += 1) {
+          const destX = originX + x;
+          if (destX < 0 || destX >= destWidth) continue;
+          const value = local[(y * width + x) * 4];
+          if (value === PRINT_RELIEF_BUMP_FLAT) continue;
+          const offset = (destY * destWidth + destX) * 4;
+          layer.data[offset] = value;
+          layer.data[offset + 1] = value;
+          layer.data[offset + 2] = value;
+          layer.data[offset + 3] = 255;
+        }
       }
     }
   }

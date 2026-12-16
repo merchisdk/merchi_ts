@@ -340,3 +340,66 @@ test('inside body colour is flipped and the lettering is not', () => {
   expect(calls.slice(body + 1, letter)).toContainEqual(['scale', 0.5, 0.5]);
   expect(calls.slice(body + 1, letter)).not.toContainEqual(['scale', -0.5, 0.5]);
 });
+
+test('a repeating upload is drawn once per tile across the template', () => {
+  const calls: unknown[][] = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    shadowColor: '#000000',
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    save: () => undefined,
+    restore: () => undefined,
+    scale: () => undefined,
+    translate: () => undefined,
+    rotate: () => undefined,
+    beginPath: () => undefined,
+    rect: () => undefined,
+    clip: () => undefined,
+    clearRect: () => undefined,
+    fillRect: () => undefined,
+    fillText: () => undefined,
+    drawImage: () => calls.push(['drawImage']),
+  };
+  const logo = { id: 'logo' };
+  const artwork = {
+    id: 'logo',
+    type: 'image' as const,
+    x: 0,
+    y: 0,
+    width: 50,
+    height: 50,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    src: 'logo.png',
+  };
+  drawPrintTexture(
+    ctx,
+    state({ width: 200, height: 100, objects: [artwork] }),
+    { x: 0, y: 0, width: 200, height: 100 },
+    new Map([['logo.png', logo]]),
+    200,
+    100,
+  );
+  expect(calls.filter((call) => call[0] === 'drawImage')).toHaveLength(1);
+
+  calls.length = 0;
+  drawPrintTexture(
+    ctx,
+    state({
+      width: 200,
+      height: 100,
+      objects: [{ ...artwork, patternRepeat: true }],
+    }),
+    { x: 0, y: 0, width: 200, height: 100 },
+    new Map([['logo.png', logo]]),
+    200,
+    100,
+  );
+  expect(calls.filter((call) => call[0] === 'drawImage').length).toBeGreaterThan(1);
+});

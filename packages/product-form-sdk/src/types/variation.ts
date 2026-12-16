@@ -30,6 +30,8 @@ export interface VariationFieldJson {
    * them visible. Pricing still uses the saved width, height, and coverage.
    */
   showEmbroiderySize?: boolean | null;
+  /** File upload and embroidery. Lets the design editor repeat the upload as a pattern. */
+  allowPatternRepeat?: boolean;
   stitchDensity?: number;
   stitchVariationCost?: number;
   stitchVariationUnitCost?: number;

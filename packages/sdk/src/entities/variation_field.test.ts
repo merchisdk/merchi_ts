@@ -46,6 +46,14 @@ test('colour repeat limits stay numeric', () => {
   expect(variationField.colourRepeatMax).toBe(3);
 });
 
+test('pattern repeat flag round trips on the variation field', () => {
+  const merchi = new Merchi();
+  const variationField = new merchi.VariationField();
+  variationField.fromJson({id: 7, fieldType: 3, allowPatternRepeat: true});
+  expect(variationField.allowPatternRepeat).toBe(true);
+  expect(variationField.toJson().allowPatternRepeat).toBe(true);
+});
+
 test('isSelectable', () => {
   const merchi = new Merchi();
   const vf = new merchi.VariationField();
