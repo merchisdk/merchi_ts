@@ -7,6 +7,7 @@ on:
       - packages/cart/**
       - packages/checkout/**
       - packages/error-catch-sdk/**
+      - packages/invoice/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
 jobs:
@@ -29,5 +30,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build --filter=@merchi/cart --filter=@merchi/checkout --filter=@merchi/error-catch
+      - name: Verify payment outage handling
+        run: pnpm --filter @merchi/invoice test src/stripe/StripePaymentGate.test.tsx src/stripe/StripePaymentForm.test.tsx
       - name: Verify candidate storefront reporting
         run: node .github/scripts/verify-storefront-reporter.mjs --candidate

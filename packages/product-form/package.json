@@ -81,6 +81,7 @@
     "@draft-js-plugins/text-alignment": "^2.0.1",
     "@draft-js-plugins/video": "^4.1.2",
     "@hcaptcha/react-hcaptcha": "^1.8.1",
+    "@merchi/error-catch": "workspace:^",
     "@merchi/sdk": "workspace:^",
     "@types/draft-js": "^0.11.4",
     "draft-js": "^0.11.7",

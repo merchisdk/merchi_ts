@@ -8,7 +8,7 @@ const props = { engine: 'wallet', apiUrl: 'https://api.example/v6/', resource: '
   resourceToken: 'invoice-token', legacy: <div>Original card form</div>, children: <div>Wallet form</div> };
 
 beforeEach(() => { vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset(); sessionStorage.clear(); window.history.replaceState({}, '', '/'); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('payment engine routing', () => {
   it.each([undefined, 'legacy', 'invalid'])('renders original form immediately without fetch for hint %s', engine => {
@@ -54,11 +54,15 @@ describe('payment engine routing', () => {
     await screen.findByText('Original card form');
   });
   it('does not silently select another engine after a server failure', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({ message: 'Temporary failure' }) });
+    vi.setSystemTime(new Date('2026-12-25T10:00:00+11:00'));
+    fetchMock.mockResolvedValue(new Response('<h1>Service unavailable</h1>', { status: 503 }));
     render(<StripePaymentGate {...props} />);
-    await screen.findByRole('alert');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Christmas and New Year');
+    expect(alert.textContent).toContain('check for a confirmation email');
     expect(screen.queryByText('Original card form')).toBeNull();
     expect(screen.queryByText('Wallet form')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
   it('passes a returning attempt to the authorized mode endpoint', async () => {
     window.history.replaceState({}, '', '/?merchi_payment_attempt=returning');

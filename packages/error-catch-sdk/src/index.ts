@@ -50,3 +50,4 @@ export {
 } from "./types.js";
 
 export { sanitizeEvidenceUrl } from "./evidenceUrl.js";
+export { fetchStorefrontCheckout, storefrontOutageMessage, storefrontRequestSignal } from "./storefrontOutage.js";

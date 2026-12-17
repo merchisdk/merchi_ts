@@ -27,6 +27,15 @@ test('an HTTP gateway error also cannot confirm whether a checkout succeeded', a
   assert.match(result.message, /couldn't confirm your order/);
 });
 
+test('preserves an HTML gateway response status for the storefront outage notice', async () => {
+  const result = await confirmCheckoutSubmission(
+    async () => new Response('<h1>Service unavailable</h1>', { status: 503 }),
+    'quote request',
+  );
+  assert.equal(result.confirmed, false);
+  assert.equal(result.statusCode, 503);
+});
+
 test('a parsed validation response still tells the shopper what to correct', async () => {
   const result = await confirmCheckoutSubmission(
     async () => Response.json({ message: 'Enter a valid phone number' }, { status: 422 }),

@@ -35,11 +35,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: npm rebuild canvas
         working-directory: packages/product-form
+      - name: Build dependencies for product form tests
+        run: pnpm exec turbo run build --filter=@merchi/sdk --filter=@merchi/error-catch
       - name: Unit tests
         working-directory: packages/product-form
         run: npx --yes react-scripts@5.0.1 test --watchAll=false --roots "<rootDir>/src"
-      - name: Build SDK for DOM tests
-        run: pnpm --filter @merchi/sdk build
       - name: DOM tests
         working-directory: packages/product-form
         env:

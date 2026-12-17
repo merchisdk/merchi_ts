@@ -587,6 +587,9 @@ importers:
       '@hcaptcha/react-hcaptcha':
         specifier: ^1.8.1
         version: 1.17.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@merchi/error-catch':
+        specifier: workspace:^
+        version: link:../error-catch-sdk
       '@merchi/sdk':
         specifier: workspace:^
         version: link:../sdk

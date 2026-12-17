@@ -55,6 +55,7 @@ function AlertSmall({
   return (
     <div
       className={`${classNameMerchiCheckoutAlert} ${classNameAlertType}`}
+      role={alertType === 'error' ? 'alert' : undefined}
     >
       <div style={{display: 'flex', justifyContent: 'space-between'}}>
         <FontAwesomeIcon
@@ -103,4 +104,3 @@ function Alerts() {
 }
 
 export default Alerts;
-    

@@ -2,6 +2,7 @@
 import * as React from 'react';
 import { useId, useRef, useState } from 'react';
 import HCaptcha from '@hcaptcha/react-hcaptcha';
+import { storefrontOutageMessage } from '@merchi/error-catch';
 import { useMerchiFormContext } from '../context/MerchiProductFormProvider';
 import Variations from './Variations';
 import { submitLead } from '../actions/leads';
@@ -132,7 +133,7 @@ function FormLead({
         },
       );
     } catch (error: unknown) {
-      setError(submissionMessage(error, captchaRequired));
+      setError(storefrontOutageMessage(error, 'enquiry') ?? submissionMessage(error, captchaRequired));
       setHcaptchaToken('');
       captchaRef.current?.resetCaptcha();
       console.error('Lead form submit failed:', error);

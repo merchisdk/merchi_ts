@@ -1,6 +1,7 @@
 'use client';
 import * as React from 'react';
 import { useEffect, useState } from 'react';
+import { fetchStorefrontCheckout, storefrontOutageMessage } from '@merchi/error-catch';
 
 interface Props {
   engine?: string;
@@ -40,7 +41,7 @@ function VerifiedStripePaymentGate({ apiUrl, resource, resourceId, resourceToken
     let attempt = new URL(window.location.href).searchParams.get('merchi_payment_attempt');
     try { attempt = attempt || sessionStorage.getItem(storageKey); } catch { /* Optional storage. */ }
     if (attempt) url.searchParams.set('attemptId', attempt);
-    fetch(url.toString(), { cache: 'no-store', signal: controller.signal }).then(async response => {
+    fetchStorefrontCheckout(url.toString(), { cache: 'no-store', signal: controller.signal }).then(async response => {
       // Older backends have no mode endpoint and retain their original card UI.
       if (response.status === 404) return { engine: 'legacy' };
       const data = await response.json();
@@ -54,7 +55,9 @@ function VerifiedStripePaymentGate({ apiUrl, resource, resourceId, resourceToken
       }
       setState({ key, engine: data.engine });
     }).catch(error => {
-      if (!controller.signal.aborted) setState({ key, error: error.message });
+      if (!controller.signal.aborted) {
+        setState({ key, error: storefrontOutageMessage(error, 'payment') ?? error.message });
+      }
     });
     return () => controller.abort();
   }, [base, key, resource, resourceToken, sessionToken, retry]);

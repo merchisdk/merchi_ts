@@ -1,4 +1,5 @@
 import { Merchi } from '@merchi/sdk';
+import { storefrontRequestSignal } from '@merchi/error-catch';
 
 import { cleanJobVariationsAndGroups } from '../components/utils';
 
@@ -55,5 +56,9 @@ export async function submitLead(
   if (spamExtras?.hcaptchaToken) {
     formData.append('hcaptchaToken', spamExtras.hcaptchaToken);
   }
-  return merchi.authenticatedFetch('create_new_lead/', { body: formData, method: 'POST' });
+  return merchi.authenticatedFetch('create_new_lead/', {
+    body: formData,
+    method: 'POST',
+    signal: storefrontRequestSignal(),
+  });
 }
