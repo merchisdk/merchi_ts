@@ -44,7 +44,15 @@ describe('test checkout stripe actions', () => {
     ).resolves.toEqual({ id: 9, isTest: true });
     expect(global.fetch).toHaveBeenCalledWith(
       'https://api.test/v6/carts/4/complete_test_payment/?cart_token=tok',
-      { method: 'POST', mode: 'cors' }
+      { method: 'POST', mode: 'cors', signal: expect.any(AbortSignal) }
     );
+  });
+
+  it('preserves service outages and does not retry the payment request', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 }) as any;
+    await expect(
+      completeTestPayment('https://api.test/v6/', { id: 4, token: 'tok' })
+    ).rejects.toMatchObject({ statusCode: 503 });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });

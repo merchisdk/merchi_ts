@@ -32,7 +32,10 @@ const bundle = await build({
   write: false,
 });
 
-async function mount(t, defaultValues) {
+async function mount(t, defaultValues, firstError = Object.assign(new Error('Invalid submission'), {
+  statusCode: 400,
+  errorCode: 227,
+})) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://store.example.test/contact' });
   const globals = {
     window: dom.window,
@@ -74,10 +77,7 @@ async function mount(t, defaultValues) {
       if (name === 'lead-transport') return {
         async submitLead(payload) {
           requests.push(structuredClone(payload));
-          if (requests.length === 1) throw Object.assign(new Error('Invalid submission'), {
-            statusCode: 400,
-            errorCode: 227,
-          });
+          if (requests.length === 1) throw firstError;
         },
       };
       return require(name);
@@ -141,4 +141,21 @@ test('keeps the message on rejection and offers working contact links before ret
   assert.deepEqual(form.requests[0], form.requests[1]);
   assert.equal(form.requests[1].variations[0].value, message);
   assert.match(form.container.textContent, /Thank you/);
+});
+
+test('shows holiday outage guidance and keeps the enquiry text after a gateway failure', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-25T10:00:00+11:00'));
+  const message = 'Please quote wristbands for an event.';
+  const form = await mount(t, {
+    client: { name: 'Test Customer', emailAddresses: [{ emailAddress: 'customer@example.test' }] },
+    variations: [{ value: message }],
+  }, Object.assign(new Error('Bad gateway'), { statusCode: 502 }));
+
+  await form.submit();
+  const alert = form.container.querySelector('[role="alert"]');
+  assert.match(alert.textContent, /couldn’t confirm your enquiry/);
+  assert.match(alert.textContent, /Christmas and New Year/);
+  assert.match(alert.textContent, /Please try again later/);
+  assert.equal(form.requests.length, 1);
+  assert.equal(form.container.querySelector('textarea').value, message);
 });

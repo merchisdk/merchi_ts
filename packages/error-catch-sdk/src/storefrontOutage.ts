@@ -4,7 +4,7 @@ const unavailable = new Set([408, 502, 503, 504, 520, 521, 522, 523, 524]);
 
 export function storefrontOutageMessage(
   error: unknown,
-  kind: 'order' | 'quote request' | 'payment',
+  kind: 'order' | 'quote request' | 'payment' | 'enquiry',
   { status, now = Date.now() }: { status?: number; now?: number } = {},
 ): string | undefined {
   const failure = error as { statusCode?: number; status?: number; name?: string; message?: string };
