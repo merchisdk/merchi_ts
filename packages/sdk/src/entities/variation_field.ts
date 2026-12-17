@@ -227,10 +227,6 @@ export class VariationField extends Entity {
   @VariationField.property({type: Number})
   public shapeBorderMm?: number | null;
 
-  /** File upload. When true, the shopper can punch a keyring hole. */
-  @VariationField.property()
-  public allowKeyringHole?: boolean;
-
   @VariationField.property()
   public embroideryInputMode?: string;
 

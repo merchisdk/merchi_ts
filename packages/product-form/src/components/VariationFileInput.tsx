@@ -114,7 +114,6 @@ function VariationFileInput({ disabled, name, variation }: Props) {
   });
   const hasFiles = isArray(fields) && fields.length > 0;
   const [shapeMode, setShapeMode] = useState<ShapeMode>('cutout');
-  const [keyringHole, setKeyringHole] = useState(false);
   const [shapePreviewUrl, setShapePreviewUrl] = useState('');
   const [shapeBusy, setShapeBusy] = useState(false);
   const [shapeError, setShapeError] = useState('');
@@ -122,7 +121,6 @@ function VariationFileInput({ disabled, name, variation }: Props) {
   const shape = shapeFormState(variationField, fields);
   const shapeFileId = shape.file?.id;
   const borderMm = shape.controls?.borderMm;
-  const allowHole = Boolean(shape.controls?.allowKeyringHole);
 
   useEffect(() => {
     if (!shape.ready || shapeFileId == null) {
@@ -142,7 +140,6 @@ function VariationFileInput({ disabled, name, variation }: Props) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         shapeMode,
-        keyringHole: allowHole && keyringHole,
         borderMm,
         nominalWidthMm: Number(product?.unitWidth) > 0 ? Number(product.unitWidth) : null,
       }),
@@ -172,11 +169,9 @@ function VariationFileInput({ disabled, name, variation }: Props) {
       cancelled = true;
     };
   }, [
-    allowHole,
     apiUrl,
     borderMm,
     hookForm,
-    keyringHole,
     name,
     product?.unitWidth,
     shape.ready,
@@ -233,16 +228,6 @@ function VariationFileInput({ disabled, name, variation }: Props) {
                   </button>
                 ))}
               </div>
-              {shape.controls.allowKeyringHole && (
-                <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                  <input
-                    type='checkbox'
-                    checked={keyringHole}
-                    onChange={(event) => setKeyringHole(event.target.checked)}
-                  />
-                  Add keyring hole
-                </label>
-              )}
               {shapeBusy && <div>Building cut shape…</div>}
               {shapeError && <div className='text-danger'>{shapeError}</div>}
               {shapePreviewUrl && (

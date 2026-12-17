@@ -10,18 +10,12 @@ import {
 } from './shapeTemplate';
 
 test('shape controls appear only when the field allows a cut', () => {
-  expect(shapeControls({ shapeFromArtwork: false, allowKeyringHole: true })).toBeNull();
+  expect(shapeControls({ shapeFromArtwork: false })).toBeNull();
   expect(shapeControls({})).toBeNull();
-  expect(shapeControls({ shapeFromArtwork: true })).toEqual({
+  expect(shapeControls({ shapeFromArtwork: true, shapeBorderMm: 3 })).toEqual({
     modes: ['cutout', 'silhouette'],
-    allowKeyringHole: false,
-    borderMm: 2.5,
+    borderMm: 3,
   });
-  expect(shapeControls({
-    shapeFromArtwork: true,
-    allowKeyringHole: true,
-    shapeBorderMm: 3,
-  })?.allowKeyringHole).toBe(true);
 });
 
 test('the form offers cutout and silhouette after one PNG, and hides them otherwise', () => {
@@ -29,13 +23,12 @@ test('the form offers cutout and silhouette after one PNG, and hides them otherw
   expect(off.visible).toBe(false);
 
   const ready = shapeFormState(
-    { shapeFromArtwork: true, allowKeyringHole: true },
+    { shapeFromArtwork: true },
     [{ id: 'a', name: 'squirtle.png', mimetype: 'image/png' }],
   );
   expect(ready.visible).toBe(true);
   expect(ready.ready).toBe(true);
   expect(ready.controls?.modes).toEqual(['cutout', 'silhouette']);
-  expect(ready.controls?.allowKeyringHole).toBe(true);
 
   const pdf = shapeFormState(
     { shapeFromArtwork: true },
@@ -60,28 +53,23 @@ test('a jpg name counts as a shape image', () => {
 test('the preview image comes from the endpoint response', () => {
   const body = {
     shapeMode: 'cutout',
-    keyringHole: true,
     preview: { id: 'preview-1', viewUrl: 'https://files.example/preview.png' },
     cut: { id: 'cut-1' },
   };
   expect(previewFromShapeResponse(body)).toBe('https://files.example/preview.png');
   expect(choiceFromShapeResponse(body, 'source-1')).toEqual({
     shapeMode: 'cutout',
-    keyringHole: true,
     sourceFileId: 'source-1',
     previewFileId: 'preview-1',
     cutFileId: 'cut-1',
   });
-  expect(shapeChoiceLabel(JSON.stringify(choiceFromShapeResponse(body, 'source-1')))).toBe(
-    'Cutout, keyring hole',
-  );
+  expect(shapeChoiceLabel(JSON.stringify(choiceFromShapeResponse(body, 'source-1')))  ).toBe('Cutout');
   expect(parseShapeChoice('not json')).toBeNull();
 });
 
 test('checkout attaches the preview as the client draft and the cut file', () => {
   const value = JSON.stringify({
     shapeMode: 'silhouette',
-    keyringHole: false,
     sourceFileId: 'src',
     previewFileId: 'preview-9',
     cutFileId: 'cut-9',

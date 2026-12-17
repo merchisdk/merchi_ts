@@ -2,7 +2,6 @@ export type ShapeMode = 'cutout' | 'silhouette';
 
 export interface ShapeChoice {
   shapeMode: ShapeMode;
-  keyringHole: boolean;
   sourceFileId: string;
   previewFileId: string;
   cutFileId?: string;
@@ -10,7 +9,6 @@ export interface ShapeChoice {
 
 export interface ShapeControls {
   modes: ShapeMode[];
-  allowKeyringHole: boolean;
   borderMm: number;
 }
 
@@ -26,7 +24,6 @@ export function shapeControls(field: any): ShapeControls | null {
   if (!field?.shapeFromArtwork) return null;
   return {
     modes: ['cutout', 'silhouette'],
-    allowKeyringHole: Boolean(field.allowKeyringHole),
     borderMm: shapeBorderMm(field),
   };
 }
@@ -72,7 +69,6 @@ export function parseShapeChoice(value: any): ShapeChoice | null {
   if (data.previewFileId == null || data.previewFileId === '') return null;
   return {
     shapeMode: mode,
-    keyringHole: data.keyringHole === true,
     sourceFileId: String(data.sourceFileId || ''),
     previewFileId: String(data.previewFileId),
     cutFileId: data.cutFileId != null && data.cutFileId !== ''
@@ -84,14 +80,12 @@ export function parseShapeChoice(value: any): ShapeChoice | null {
 export function shapeChoiceLabel(value: any): string | null {
   const choice = parseShapeChoice(value);
   if (!choice) return null;
-  const name = choice.shapeMode === 'cutout' ? 'Cutout' : 'Silhouette';
-  return choice.keyringHole ? `${name}, keyring hole` : name;
+  return choice.shapeMode === 'cutout' ? 'Cutout' : 'Silhouette';
 }
 
 export function shapeChoiceValue(choice: ShapeChoice): string {
   return JSON.stringify({
     shapeMode: choice.shapeMode,
-    keyringHole: Boolean(choice.keyringHole),
     sourceFileId: String(choice.sourceFileId),
     previewFileId: String(choice.previewFileId),
     cutFileId: choice.cutFileId != null ? String(choice.cutFileId) : '',
@@ -109,7 +103,6 @@ export function choiceFromShapeResponse(body: any, sourceFileId: string): ShapeC
   const mode = body?.shapeMode === 'silhouette' ? 'silhouette' : 'cutout';
   return {
     shapeMode: mode,
-    keyringHole: body?.keyringHole === true,
     sourceFileId: String(sourceFileId),
     previewFileId: String(previewId),
     cutFileId: body?.cut?.id != null ? String(body.cut.id) : undefined,
