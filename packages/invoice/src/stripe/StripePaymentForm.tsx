@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Elements, ExpressCheckoutElement, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';
 import type { StripeElementsOptions } from '@stripe/stripe-js';
 import { loadStripe } from '@stripe/stripe-js/pure';
-import { captureUnexpected } from '@merchi/error-catch';
+import { captureUnexpected, fetchStorefrontCheckout, storefrontOutageMessage } from '@merchi/error-catch';
 import { useStripeLoader } from './useStripeLoader';
 
 export interface StripePaymentFormProps {
@@ -61,7 +61,7 @@ async function completeCartZeroBalanceLegacy(
 ) {
   const base = apiUrl.replace(/\/$/, '');
   const query = new URLSearchParams({ cart_token: cartToken }).toString();
-  const intentResponse = await fetch(
+  const intentResponse = await fetchStorefrontCheckout(
     `${base}/stripe/payment_intent/cart/${cartId}/?${query}`,
     { method: 'GET', mode: 'cors' },
   );
@@ -69,7 +69,7 @@ async function completeCartZeroBalanceLegacy(
   if (!intentResponse.ok && !intentData.zeroBalance) {
     throw new Error(intentData.message || 'Unable to complete this order.');
   }
-  const completeResponse = await fetch(
+  const completeResponse = await fetchStorefrontCheckout(
     `${base}/stripe/payment_intent/cart/complete/${cartId}/?${query}`,
     { method: 'GET', mode: 'cors' },
   );
@@ -217,7 +217,7 @@ export function StripePaymentForm({ apiUrl, resource, resourceId, resourceToken,
     const url = new URL(suffix === 'options' ? base.replace(/attempts\/$/, 'options/') : base + suffix);
     if (resourceToken) url.searchParams.set(`${resource}_token`, resourceToken);
     if (sessionToken) url.searchParams.set('session_token', sessionToken);
-    const response = await fetch(url.toString(), { method, mode: 'cors', cache: 'no-store',
+    const response = await fetchStorefrontCheckout(url.toString(), { method, mode: 'cors', cache: 'no-store',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined });
     const data = await response.json();
@@ -243,6 +243,9 @@ export function StripePaymentForm({ apiUrl, resource, resourceId, resourceToken,
     setError(message);
     callback.current.onError?.(message);
   }, []);
+  const reportRequestError = useCallback((error: Error) => {
+    report(storefrontOutageMessage(error, 'payment') ?? error.message);
+  }, [report]);
   useEffect(() => {
     let active = true;
     completed.current = false;
@@ -258,21 +261,21 @@ export function StripePaymentForm({ apiUrl, resource, resourceId, resourceToken,
     ['payment_intent', 'payment_intent_client_secret', 'redirect_status'].forEach(key => url.searchParams.delete(key));
     window.history.replaceState(window.history.state, '', url.toString());
     if (id) request(`${encodeURIComponent(id)}/`).then(value => { if (active) accept(value); })
-      .catch(error => { if (active) report(error.message); })
+      .catch(error => { if (active) reportRequestError(error); })
       .finally(() => { if (active) setRestoring(false); });
     else setRestoring(false);
     return () => { active = false; };
-  }, [request, storageKey, accept, report]);
+  }, [request, storageKey, accept, reportRequestError]);
   useEffect(() => {
     let active = true;
     if (resource === 'invoice') request('options').then(value => { if (active) setPaymentOptions(value); })
-      .catch(error => { if (active) report(error.message); });
+      .catch(error => { if (active) reportRequestError(error); });
     return () => { active = false; };
-  }, [request, resource, report]);
+  }, [request, resource, reportRequestError]);
   const check = useCallback(async () => {
     if (!attempt) return;
-    try { accept(await request(`${attempt.id}/`)); } catch (error: any) { report(error.message); }
-  }, [attempt, request, accept, report]);
+    try { accept(await request(`${attempt.id}/`)); } catch (error: any) { reportRequestError(error); }
+  }, [attempt, request, accept, reportRequestError]);
   useEffect(() => {
     if (!attempt || attempt.recorded || ['canceled', 'failed'].includes(attempt.status)) return;
     // Poll slowly even while a QR code is visible. Webhooks also reconcile after the page closes.
@@ -308,14 +311,14 @@ export function StripePaymentForm({ apiUrl, resource, resourceId, resourceToken,
           } as Attempt);
           return;
         } catch (legacyError: any) {
-          report(legacyError.message || error.message);
+          reportRequestError(legacyError.message ? legacyError : error);
           return;
         }
       }
       captureUnexpected(error, {
         source: 'manual', operation: { name: 'payment.initialize', outcome: 'failed' },
       });
-      report(error.message);
+      reportRequestError(error);
     }
     finally { setBusy(false); }
   };
@@ -327,7 +330,7 @@ export function StripePaymentForm({ apiUrl, resource, resourceId, resourceToken,
       if (result.recorded) accept(result);
       else if (result.status === 'canceled') { setAttempt(null); requestKey.current = null; remember(); setError(''); setResumeManually(true); }
       else report(text.pending);
-    } catch (error: any) { report(error.message); }
+    } catch (error: any) { reportRequestError(error); }
     finally { setBusy(false); }
   };
   const startPayment = useRef(start);

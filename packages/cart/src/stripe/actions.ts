@@ -1,4 +1,5 @@
 import { PaymentRequestPaymentMethodEvent } from '@stripe/stripe-js';
+import { fetchStorefrontCheckout } from '@merchi/error-catch';
 
 export async function stripeInitPromise(apiUrl: string) {
   return await fetch(
@@ -30,7 +31,7 @@ export async function fetchTestPublishableKey(apiUrl: string) {
 
 export async function completeTestPayment(apiUrl: string, cart: any) {
   const query = new URLSearchParams({ cart_token: cart.token }).toString();
-  const response = await fetch(
+  const response = await fetchStorefrontCheckout(
     `${apiUrl}carts/${cart.id}/complete_test_payment/?${query}`,
     { method: 'POST', mode: 'cors' }
   );
@@ -64,7 +65,7 @@ async function createPaymentIntent(apiUrl: string, cart: any, paymentMethodType?
   const uri = `stripe/payment_intent/cart/${id}/`
   const url = `${apiUrl}${uri}?${queryString}`;
 
-  const response = await fetch(url, fetchOptions);
+  const response = await fetchStorefrontCheckout(url, fetchOptions);
   const data = await response.json();
 
   if (!response.ok) {
@@ -85,7 +86,7 @@ async function completeZeroBalanceCheckoutLegacy(apiUrl: string, cart: any) {
 async function completeZeroBalanceCheckout(apiUrl: string, cart: any) {
   const url = `${apiUrl.replace(/\/$/, '')}/payments/stripe/cart/${cart.id}/attempts/`;
   const query = new URLSearchParams({ cart_token: cart.token }).toString();
-  const response = await fetch(`${url}?${query}`, {
+  const response = await fetchStorefrontCheckout(`${url}?${query}`, {
     method: 'POST',
     mode: 'cors',
     headers: { 'Content-Type': 'application/json' },
@@ -118,7 +119,7 @@ async function checkPaymentIntnetIsComplete(apiUrl: string, cart: any) {
   };
   const queryString = new URLSearchParams({cart_token: cart.token}).toString();
 
-  const response = await fetch(`${apiUrl}${url}?${queryString}`, fetchOptions);
+  const response = await fetchStorefrontCheckout(`${apiUrl}${url}?${queryString}`, fetchOptions);
   
   if (!response.ok) {
     throw new Error("Failed to check if payment intent is complete.");

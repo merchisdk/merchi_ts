@@ -1,3 +1,4 @@
+import { storefrontRequestSignal } from '@merchi/error-catch';
 import { encodeMerchiApiData } from './helpers';
 import { ProductType } from '../types';
 import { appendClientToOwnDraft, cleanClientFiles } from '../utils';
@@ -18,7 +19,7 @@ export async function submitBuyNow(urlApi: string, jobJson: any, testCheckout = 
     shipments: job.shipment ? [job.shipment] : undefined,
   };
   const formData = encodeMerchiApiData(invoice);
-  const fetchOptions: any = {method: 'POST', mode: 'cors', body: formData};
+  const fetchOptions: RequestInit = {method: 'POST', mode: 'cors', body: formData, signal: storefrontRequestSignal()};
   return await fetch(
     `${urlApi}${testCheckout ? 'public-test-buy' : 'public-supplier-buy'}/`,
     fetchOptions,
@@ -32,7 +33,7 @@ export async function submitQuoteRequest(urlApi: string, jobJson: any, testCheck
   const viewAttr = jobJson.product.productType === ProductType.SUPPLIER_MOD ?
     'mod' : 'supplier';
   const formData = encodeMerchiApiData(job);
-  const fetchOptions: any = {method: 'POST', mode: 'cors', body: formData};
+  const fetchOptions: RequestInit = {method: 'POST', mode: 'cors', body: formData, signal: storefrontRequestSignal()};
   return await fetch(
     `${urlApi}public-${testCheckout ? 'test' : viewAttr}-quote/`,
     fetchOptions,

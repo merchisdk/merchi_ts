@@ -12,6 +12,7 @@ import { PaymentRequestPaymentMethodEvent } from '@stripe/stripe-js';
 import { companyStripePubKeyOrTestPubKey } from './utils';
 import { useCartContext } from '../CartProvider';
 import { tabIdPaymentSuccess } from '../utilities/tabs';
+import { storefrontOutageMessage } from '@merchi/error-catch';
 
 function PaymentButton({ loading }: any) {
   const { cart } = useCartContext();
@@ -49,8 +50,9 @@ function StripeCardForm() {
       setLoadingStripePayment(false);
     } catch (e: any) {
       setLoadingStripePayment(false);
-      alertError(e.message);
-      setError({message: e.errorMessage || e.message || 'Unable to process card.'});
+      const message = storefrontOutageMessage(e, 'payment') ?? (e.errorMessage || e.message || 'Unable to process card.');
+      alertError(message);
+      setError({message});
     }
   }
   async function doStripePaymentRequestForButton(
@@ -64,8 +66,9 @@ function StripeCardForm() {
       setLoadingStripePaymentButtons(false);
     } catch (e: any) {
       setLoadingStripePaymentButtons(false);
-      alertError(e.message);
-      setError({message: e.errorMessage || e.message || 'Unable to process card.'});
+      const message = storefrontOutageMessage(e, 'payment') ?? (e.errorMessage || e.message || 'Unable to process card.');
+      alertError(message);
+      setError({message});
     }
   }
   const [stripePublicKey, setStripePublicKey] = useState(isTestCheckout ? '' : companyPubKey);

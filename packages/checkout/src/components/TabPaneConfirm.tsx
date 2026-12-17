@@ -5,6 +5,7 @@ import { readTestCheckoutFlag } from '@merchi/invoice/lib/testCheckout';
 import { reportCheckoutFailure } from '../reportFailure';
 import { submitBuyNow, submitQuoteRequest } from '../actions/confirm';
 import { confirmCheckoutSubmission } from '../actions/checkoutConfirmation';
+import { storefrontOutageMessage } from '@merchi/error-catch';
 import TabPane from './TabPane';
 import TitleStep from './TitleStep';
 import FooterButtons from './FooterButtons';
@@ -205,17 +206,18 @@ function TabPaneConfirm() {
     }
     submitting.current = true;
     setLoading(true);
+    const kind = isBuyRequest ? 'order' : 'quote request';
     try {
       const result = await confirmCheckoutSubmission(
         () => isBuyRequest
           ? submitBuyNow(urlApi, { ...job, product: { id: product.id } }, testCheckout)
           : submitQuoteRequest(urlApi, job, testCheckout),
-        isBuyRequest ? 'order' : 'quote request',
+        kind,
         testCheckout,
       );
       if (result.confirmed === false) {
         reportCheckoutFailure(result.error, result.statusCode);
-        alertErrorShow(result.message);
+        alertErrorShow(storefrontOutageMessage(result.error, kind, { status: result.statusCode }) ?? result.message);
         return;
       }
 

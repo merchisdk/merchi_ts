@@ -9,8 +9,8 @@ export function reportCheckoutFailure(error: unknown, statusCode?: number): void
   );
   captureUnexpected(failure, {
     source: 'manual',
-    operation: statusCode === undefined
-      ? { name: 'checkout.submit', outcome: 'failed' }
-      : { name: 'checkout.submit', outcome: 'handled', reason: 'validation' },
+    operation: statusCode !== undefined && statusCode >= 400 && statusCode < 500 && statusCode !== 408
+      ? { name: 'checkout.submit', outcome: 'handled', reason: 'validation' }
+      : { name: 'checkout.submit', outcome: 'failed' },
   });
 }

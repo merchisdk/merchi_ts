@@ -104,7 +104,7 @@ export function unpackRecursiveJsonIter(jsonObject: JsonObject, options?: Serial
   return result;
 }
 
-export function encodeMerchiApiData(dataDict: { [key: string]: any }): { [key: string]: any } {
+export function encodeMerchiApiData(dataDict: JsonObject): FormData {
   const dataJson = parseJsonKeyCamel(dataDict);
   return unpackRecursiveJsonIter(dataJson);
 }

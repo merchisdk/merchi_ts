@@ -6,6 +6,7 @@ import { completeTestPayment, fetchTestPublishableKey } from './actions';
 import { useCartContext } from '../CartProvider';
 import { tabIdPaymentSuccess } from '../utilities/tabs';
 import { TEST_CARD_NUMBER } from '../utilities/test_checkout';
+import { storefrontOutageMessage } from '@merchi/error-catch';
 
 const testCheckoutHint = (
   <div style={{marginBottom: '12px'}}>
@@ -48,7 +49,7 @@ export default function StripeCardForm() {
       setInvoiceJson(invoice);
       setActiveTabIndex(tabIdPaymentSuccess);
     } catch (e: any) {
-      alertError(e.message);
+      alertError(storefrontOutageMessage(e, 'payment') ?? e.message);
     } finally {
       setLoadingTestPayment(false);
     }

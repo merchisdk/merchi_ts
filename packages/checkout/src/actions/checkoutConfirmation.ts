@@ -16,8 +16,10 @@ export async function confirmCheckoutSubmission(
 ): Promise<CheckoutConfirmation> {
   const unconfirmed = `We couldn't confirm your ${kind}. Check for a confirmation email or contact the store before submitting again.`;
 
+  let statusCode: number | undefined;
   try {
     const response = await send();
+    if (!response.ok) statusCode = response.status;
     const payload = await response.json();
     if (!response.ok) {
       const message = payload?.message;
@@ -43,6 +45,6 @@ export async function confirmCheckoutSubmission(
   } catch (error) {
     // A failed fetch or unreadable response can arrive after the API commits.
     // Do not retry a create request here.
-    return { confirmed: false, error, message: unconfirmed };
+    return { confirmed: false, error, statusCode, message: unconfirmed };
   }
 }

@@ -4,6 +4,7 @@ import { currencyMap } from '../utilities/currency';
 import { useCartContext } from '../CartProvider';
 import { tabIdPaymentSuccess } from '../utilities/tabs';
 import { Merchi } from '@merchi/sdk';
+import { storefrontOutageMessage, storefrontRequestSignal } from '@merchi/error-catch';
 
 declare const SQUARE_APPLICATION_ID: string;
 
@@ -40,13 +41,14 @@ function SquareCard() {
     const fetchOptions: any = {
       method: 'GET',
       query: [['sourceId', sourceId], ['cart_token', cart.token]],
+      signal: storefrontRequestSignal(),
     };
     try {
       const merchi = new Merchi();
       const r = await merchi.authenticatedFetch(url, fetchOptions);
       callbackPaymentSuccess(r.invoice);
     } catch(e: any) {
-      alertError(e.errorMessage || e.message || 'Server eror.');
+      alertError(storefrontOutageMessage(e, 'payment') ?? (e.errorMessage || e.message || 'Unable to process payment.'));
     } finally {
       setLoading(false);
     }
