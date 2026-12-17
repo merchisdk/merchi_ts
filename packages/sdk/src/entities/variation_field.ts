@@ -219,6 +219,18 @@ export class VariationField extends Entity {
   @VariationField.property({type: Number})
   public aspectRatio?: number | null;
 
+  /** File upload. When true, one image can become a cutout or silhouette. */
+  @VariationField.property()
+  public shapeFromArtwork?: boolean;
+
+  /** White rim width in millimetres for a cutout. Default 2.5. */
+  @VariationField.property({type: Number})
+  public shapeBorderMm?: number | null;
+
+  /** File upload. When true, the shopper can punch a keyring hole. */
+  @VariationField.property()
+  public allowKeyringHole?: boolean;
+
   @VariationField.property()
   public embroideryInputMode?: string;
 
