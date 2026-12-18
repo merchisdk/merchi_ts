@@ -11,6 +11,7 @@ import VariationError from './VariationError';
 import VariationLabel from './VariationLabel';
 import { useFieldArray } from 'react-hook-form';
 import { FaDownload, FaTimes } from 'react-icons/fa';
+import { CgSpinner } from 'react-icons/cg';
 import { useMerchiFormContext } from '../context/MerchiProductFormProvider';
 import {
   choiceFromShapeResponse,
@@ -20,6 +21,11 @@ import {
   shapeFormState,
   ShapeMode,
 } from '../utils/shapeTemplate';
+
+const SHAPE_MODE_COPY: Record<ShapeMode, { title: string; detail: string }> = {
+  cutout: { title: 'Cutout', detail: 'Keeps the uploaded artwork' },
+  silhouette: { title: 'Silhouette', detail: 'Background removed' },
+};
 
 interface PropsFileListItem {
   file: any;
@@ -213,30 +219,46 @@ function VariationFileInput({ disabled, name, variation }: Props) {
       <VariationError name={name} />
       {shape.visible && (
         <div className='merchi-shape-template'>
-          <p className='text-muted' style={{ fontSize: '0.85rem' }}>{shape.note}</p>
+          <p className='merchi-shape-template-note'>{shape.note}</p>
           {shape.ready && shape.controls && (
             <>
-              <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                {shape.controls.modes.map((mode) => (
-                  <button
-                    key={mode}
-                    type='button'
-                    aria-pressed={shapeMode === mode}
-                    onClick={() => setShapeMode(mode)}
-                  >
-                    {mode === 'cutout' ? 'Cutout' : 'Silhouette'}
-                  </button>
-                ))}
+              <div className='merchi-shape-template-modes' role='radiogroup' aria-label='Cut shape'>
+                {shape.controls.modes.map((mode) => {
+                  const copy = SHAPE_MODE_COPY[mode];
+                  const selected = shapeMode === mode;
+                  return (
+                    <label
+                      key={mode}
+                      className={`merchi-shape-template-mode${selected ? ' is-selected' : ''}`}
+                    >
+                      <input
+                        type='radio'
+                        name={`${name}-shape-mode`}
+                        checked={selected}
+                        onChange={() => setShapeMode(mode)}
+                      />
+                      <span className='merchi-shape-template-mode-copy'>
+                        <span className='merchi-shape-template-mode-title'>{copy.title}</span>
+                        <span className='merchi-shape-template-mode-detail'>{copy.detail}</span>
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
-              {shapeBusy && <div>Building cut shape…</div>}
-              {shapeError && <div className='text-danger'>{shapeError}</div>}
-              {shapePreviewUrl && (
-                <img
-                  alt='Cut shape preview'
-                  src={shapePreviewUrl}
-                  style={{ display: 'block', maxWidth: '240px', marginTop: '0.75rem' }}
-                />
-              )}
+              <div className='merchi-shape-template-preview' aria-live='polite'>
+                {shapeBusy ? (
+                  <div className='merchi-shape-template-loading'>
+                    <CgSpinner className='animate_spin' aria-hidden='true' />
+                    <span>Building the cut…</span>
+                  </div>
+                ) : null}
+                {!shapeBusy && shapeError ? (
+                  <div className='text-danger'>{shapeError}</div>
+                ) : null}
+                {!shapeBusy && shapePreviewUrl ? (
+                  <img alt='Cut shape preview' src={shapePreviewUrl} />
+                ) : null}
+              </div>
             </>
           )}
         </div>

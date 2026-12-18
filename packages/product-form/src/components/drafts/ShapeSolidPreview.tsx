@@ -1,7 +1,7 @@
 'use client';
 import * as React from 'react';
 import { useEffect, useRef } from 'react';
-import { acrylicDepthPixels, parseSvgContour, ShapeContour } from '../../utils/shapeSolid';
+import { acrylicDepthPixels, parseSvgContour, ShapeContour, smoothClosed } from '../../utils/shapeSolid';
 
 interface Props {
   cutUrl: string;
@@ -161,12 +161,22 @@ function buildSolid(
   widthMm?: number | null,
   depthMm?: number | null,
 ) {
-  const points = counterClockwise(contour);
+  const points = counterClockwise({ ...contour, points: smoothClosed(contour.points) });
   const shape = new THREE.Shape();
   points.forEach(([x, y], index) => {
     const py = contour.height - y;
     if (index === 0) shape.moveTo(x, py);
     else shape.lineTo(x, py);
+  });
+  (contour.holes || []).forEach((ring) => {
+    const holePoints = counterClockwise({ ...contour, points: smoothClosed(ring) }).slice().reverse();
+    const hole = new THREE.Path();
+    holePoints.forEach(([x, y], index) => {
+      const py = contour.height - y;
+      if (index === 0) hole.moveTo(x, py);
+      else hole.lineTo(x, py);
+    });
+    shape.holes.push(hole);
   });
   const depth = acrylicDepthPixels(contour.width, widthMm, depthMm);
   const geometry = new THREE.ExtrudeGeometry(shape, {
