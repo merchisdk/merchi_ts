@@ -26,6 +26,7 @@ import { pantoneByCode } from './pantoneColours';
 import { colourPickerList } from './colourRepeat';
 import { fieldAllowsPatternRepeat } from './patternRepeat';
 import { faceKey } from './previewSize';
+import { artworkImageSrc, parseShapeChoice } from './shapeTemplate';
 
 function templateFaceRank(template: any): number {
   const key = faceKey(template?.name);
@@ -47,8 +48,7 @@ export function productHasDraftTemplates(product: any): boolean {
 export function productAllowsClientDesign(product: any): boolean {
   return Boolean(
     product?.needsDrafting
-    && product?.allowClientDraftContribution
-    && productHasDraftTemplates(product),
+    && product?.allowClientDraftContribution,
   );
 }
 
@@ -1935,6 +1935,7 @@ export function confirmationCanvases(
   remembered: Record<string, DraftCanvasState | undefined>,
   savedCanvas: (templateId: number) => DraftCanvasState | null | undefined,
   variations: any[],
+  apiUrl?: string,
 ): Array<{ template: any; state: DraftCanvasState }> {
   const faces = [];
   for (const template of templates || []) {
@@ -1948,21 +1949,43 @@ export function confirmationCanvases(
       template,
       state: active
         ? activeState
-        : seedOrSyncCanvas(memory || saved || null, template, variations),
+        : seedOrSyncCanvas(memory || saved || null, template, variations, apiUrl),
     });
   }
   return faces;
+}
+
+function canvasVariations(template: any, variations: any[], apiUrl?: string): any[] {
+  const links = template?.editedByVariationFields;
+  if (Array.isArray(links) && links.length) {
+    return linkedVariationsForTemplate(template, variations);
+  }
+  return (variations || []).filter((variation) => (
+    parseInt(String(variation?.variationField?.fieldType), 10) === FieldType.FILE_UPLOAD
+    && Boolean(artworkImageSrc(variation, apiUrl))
+  ));
+}
+
+function uploadArtboardBox(artWidth: number, artHeight: number) {
+  const pad = Math.round(Math.min(artWidth, artHeight) * 0.04);
+  return {
+    x: pad,
+    y: pad,
+    width: Math.max(1, artWidth - pad * 2),
+    height: Math.max(1, artHeight - pad * 2),
+  };
 }
 
 export function seedOrSyncCanvas(
   existing: DraftCanvasState | null | undefined,
   template: any,
   variations: any[],
+  apiUrl?: string,
 ): DraftCanvasState {
   const width = Number(template?.width) || DEFAULT_ARTBOARD.width;
   const height = Number(template?.height) || DEFAULT_ARTBOARD.height;
   const detached = new Set(existing?.detachedFieldIds || []);
-  const linked = linkedVariationsForTemplate(template, variations);
+  const linked = canvasVariations(template, variations, apiUrl);
   const linkedFields = linked.map((variation) => variation?.variationField).filter(Boolean);
   const backgroundVariations = backgroundColourVariations(template, variations, detached);
   const paints = backgroundPaints(backgroundVariations);
@@ -2059,7 +2082,9 @@ export function seedOrSyncCanvas(
     const box = boxes[regionIndex] || boxes[0];
     const place = box
       ? bboxToPixels(box, width, height)
-      : defaultPlacement(kind, objects.length, width, height);
+      : (!template?.file && kind === 'image'
+        ? uploadArtboardBox(width, height)
+        : defaultPlacement(kind, objects.length, width, height));
     const lockAspectRatio = kind === 'image' ? shouldLockImageAspect(field, template) : undefined;
     const next: DraftCanvasObject = {
       id: createObjectId(),
@@ -2076,6 +2101,7 @@ export function seedOrSyncCanvas(
       ...place,
       text: content.text,
       src: content.src,
+      shapedArtwork: Boolean((content as { shapedArtwork?: boolean }).shapedArtwork),
       fill: content.fill || (kind === 'text' ? '#111111' : undefined),
       fontFamily: kind === 'text' ? DEFAULT_DRAFT_FONT : undefined,
       fontSize: Math.max(28, Math.round(place.height * 0.62)),
@@ -2132,9 +2158,18 @@ export function seedOrSyncCanvas(
   for (const variation of linked) {
     const field = variation?.variationField;
     const fieldId = field?.id;
-    const content = variationCanvasContent(variation);
+    let content: ReturnType<typeof variationCanvasContent> & { shapedArtwork?: boolean } = (
+      variationCanvasContent(variation)
+    );
     if (!content.kind || fieldId == null || detached.has(fieldId) || multiIds.has(Number(fieldId))) continue;
     const role = resolveArtworkRole(field, template, linkedFields);
+    if (role === 'image' && parseInt(String(field?.fieldType), 10) === FieldType.FILE_UPLOAD) {
+      const src = artworkImageSrc(variation, apiUrl) || content.src || '';
+      content = src
+        ? { kind: 'image', src, shapedArtwork: Boolean(parseShapeChoice(variation?.value)) }
+        : { kind: null };
+    }
+    if (!content.kind) continue;
     if (role === 'text_fill' || (role === 'image_fill' && content.kind !== 'image')) continue;
 
     const found = objects.find((obj) => obj.merchiFieldId === fieldId);
@@ -2153,7 +2188,10 @@ export function seedOrSyncCanvas(
           found.scaleY = (Number(found.scaleY) || 1) < 0 ? -1 : 1;
         }
         if (content.kind === 'text') found.text = content.text || found.text;
-        if (content.kind === 'image' && content.src) found.src = content.src;
+        if (content.kind === 'image' && content.src) {
+          found.src = content.src;
+          found.shapedArtwork = Boolean((content as { shapedArtwork?: boolean }).shapedArtwork);
+        }
         holdInside(found, content.kind, field, false);
         continue;
       }
@@ -2163,7 +2201,10 @@ export function seedOrSyncCanvas(
         found.text = nextText;
         if (textChanged) Object.assign(found, fitTextBox(found));
       }
-      if (content.kind === 'image' && content.src) found.src = content.src;
+      if (content.kind === 'image' && content.src) {
+        found.src = content.src;
+        found.shapedArtwork = Boolean((content as { shapedArtwork?: boolean }).shapedArtwork);
+      }
       if (content.kind === 'rect' && content.fill) found.fill = content.fill;
       if (found.type === 'image') {
         found.lockAspectRatio = shouldLockImageAspect(

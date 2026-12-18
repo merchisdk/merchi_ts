@@ -14,6 +14,7 @@ import {
   loadTemplateUploads,
   templateCheckoutJob,
 } from '../utils/draftStorage';
+import { withShapeCheckout } from '../utils/shapeTemplate';
 import ProductDraftsHost from '../components/drafts/ProductDraftsHost';
 import {
   buildEmptyVariationFromField,
@@ -861,14 +862,15 @@ export const MerchiProductFormProvider = ({
     const quoted = await getQuote({ immediate: true });
     if (!quoted) return;
     const jobData = liftIndependentVariationsFromGroups(quoted, product);
+    const submit = (nextJob: any) => proceed(withShapeCheckout(nextJob, getValues()));
 
     if (!productAllowsClientDesign(initProduct)) {
-      proceed(jobData);
+      submit(jobData);
       return;
     }
 
     if (loadArtworkPath(initProduct.id) === 'service') {
-      proceed({
+      submit({
         ...jobData,
         ownDrafts: [],
         clientFiles: [],
@@ -877,7 +879,7 @@ export const MerchiProductFormProvider = ({
     }
 
     if (loadDesignMethod(initProduct.id) === 'templates') {
-      proceed(templateCheckoutJob(jobData, loadTemplateUploads(initProduct.id)));
+      submit(templateCheckoutJob(jobData, loadTemplateUploads(initProduct.id)));
       return;
     }
 
@@ -888,14 +890,14 @@ export const MerchiProductFormProvider = ({
     );
     if (hasSaved) {
       setDraftAppproveCallback(() => async (draftJobData: any) => {
-        proceed(draftJobData || jobData);
+        submit(draftJobData || jobData);
         return Promise.resolve();
       });
       setIsDraftModalOpen(true);
       return;
     }
 
-    proceed(jobData);
+    submit(jobData);
   };
 
   const addToCart = onAddToCart

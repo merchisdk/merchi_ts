@@ -3741,3 +3741,113 @@
     max-width: none !important;
   }
 }
+
+.merchi-shape-files ul {
+  margin: 0.35rem 0 0;
+}
+
+.merchi-shape-template {
+  margin-top: 0.35rem;
+}
+
+.merchi-shape-template-note {
+  margin: 0 0 0.4rem;
+  color: #71717a;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.merchi-shape-template-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.merchi-embed-form .merchi-shape-template-mode {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  margin: 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #d4d4d8;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: #18181b;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.merchi-embed-form .merchi-shape-template-mode.is-selected {
+  border: 2px solid #18181b;
+  background: #fff;
+  color: #18181b;
+  box-shadow: none;
+}
+
+.merchi-embed-form .merchi-shape-template-mode input[type='radio'] {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: #18181b;
+  flex: 0 0 auto;
+}
+
+.merchi-shape-template-mode-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.merchi-shape-template-mode-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.merchi-shape-template-mode-detail {
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.75;
+}
+
+.merchi-shape-template-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 7.5rem;
+  margin-top: 0.75rem;
+}
+
+.merchi-shape-template-preview img {
+  display: block;
+  max-width: 240px;
+  height: auto;
+}
+
+.merchi-shape-template-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #3f3f46;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.merchi-shape-template-loading .animate_spin {
+  width: 1.35rem;
+  height: 1.35rem;
+  animation: merchi-shape-spin 0.8s linear infinite;
+}
+
+@keyframes merchi-shape-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
