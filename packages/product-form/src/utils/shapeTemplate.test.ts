@@ -2,12 +2,29 @@ import {
   choiceFromShapeResponse,
   isShapeImageFile,
   parseShapeChoice,
+  preview3dVariation,
   previewFromShapeResponse,
   shapeChoiceLabel,
   shapeControls,
   shapeFormState,
   withShapeCheckout,
 } from './shapeTemplate';
+
+test('the 3D solid follows the field switch', () => {
+  const cut = JSON.stringify({
+    shapeMode: 'cutout',
+    sourceFileId: '1',
+    previewFileId: '2',
+    cutFileId: '3',
+  });
+  const variations = [{
+    value: cut,
+    variationField: { shapePreview3d: false },
+  }];
+  expect(preview3dVariation(variations)).toBeNull();
+  variations[0].variationField.shapePreview3d = true;
+  expect(preview3dVariation(variations)?.value).toBe(cut);
+});
 
 test('shape controls appear only when the field allows a cut', () => {
   expect(shapeControls({ shapeFromArtwork: false })).toBeNull();
@@ -16,6 +33,7 @@ test('shape controls appear only when the field allows a cut', () => {
     modes: ['cutout', 'silhouette'],
     borderMm: 3,
   });
+  expect(shapeControls({ shapeFromArtwork: true, shapeBorderMm: 0 })?.borderMm).toBe(0);
 });
 
 test('the form offers cutout and silhouette after one PNG, and hides them otherwise', () => {

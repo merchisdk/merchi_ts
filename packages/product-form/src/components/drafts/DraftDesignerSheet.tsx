@@ -65,7 +65,7 @@ import {
   variationValuePathForGroup,
   variationsForGroup,
 } from '../../utils/draftTemplates';
-import { parseShapeChoice, publicFileViewUrl } from '../../utils/shapeTemplate';
+import { parseShapeChoice, preview3dVariation, publicFileViewUrl } from '../../utils/shapeTemplate';
 import {
   EMBROIDERY,
   embroideryMillimetres,
@@ -454,9 +454,8 @@ export default function DraftDesignerSheet({
   const shapeSolid = useMemo(() => {
     const art = (state.objects || []).find((obj) => obj.shapedArtwork && obj.src);
     if (!art?.src) return null;
-    const choice = variationsForGroup(formValues, groupIndex)
-      .map((variation: any) => parseShapeChoice(variation?.value))
-      .find((item) => item?.cutFileId);
+    const variation = preview3dVariation(variationsForGroup(formValues, groupIndex));
+    const choice = parseShapeChoice(variation?.value);
     if (!choice?.cutFileId) return null;
     return {
       cutUrl: publicFileViewUrl(choice.cutFileId, apiUrl),

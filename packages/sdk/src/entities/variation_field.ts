@@ -227,6 +227,10 @@ export class VariationField extends Entity {
   @VariationField.property({type: Number})
   public shapeBorderMm?: number | null;
 
+  /** When true, the designer extrudes the cut into a 3D solid. */
+  @VariationField.property()
+  public shapePreview3d?: boolean;
+
   @VariationField.property()
   public embroideryInputMode?: string;
 

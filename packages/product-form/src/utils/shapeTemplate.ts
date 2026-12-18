@@ -16,7 +16,8 @@ const SHAPE_NOTE = 'Use a transparent PNG or art on white. A photo on a busy bac
 
 export function shapeBorderMm(field: any): number {
   const value = Number(field?.shapeBorderMm);
-  return Number.isFinite(value) && value > 0 ? value : 2.5;
+  if (!Number.isFinite(value) || value < 0) return 2.5;
+  return value;
 }
 
 /** Shopper controls, or null when this field does not cut a shape. */
@@ -75,6 +76,15 @@ export function parseShapeChoice(value: any): ShapeChoice | null {
       ? String(data.cutFileId)
       : undefined,
   };
+}
+
+/** The upload whose cut should be extruded, or null when 3D is off. */
+export function preview3dVariation(variations: any[]): any | null {
+  const match = (variations || []).find((item) => {
+    const choice = parseShapeChoice(item?.value);
+    return Boolean(choice?.cutFileId) && Boolean(item?.variationField?.shapePreview3d);
+  });
+  return match || null;
 }
 
 export function shapeChoiceLabel(value: any): string | null {
