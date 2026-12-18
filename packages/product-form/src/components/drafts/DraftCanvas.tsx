@@ -624,6 +624,7 @@ function DraftCanvas({
   }, [editingTextId]);
 
   const fitScale = fitView(size.width, size.height, state.width, state.height).scale;
+  const shapedArtwork = (state.objects || []).some((obj) => obj.shapedArtwork && obj.src);
 
   function zoomBy(factor: number) {
     const clamped = Math.min(4, Math.max(0.15, view.scale * factor));
@@ -676,9 +677,9 @@ function DraftCanvas({
             <Rect
               width={state.width}
               height={state.height}
-              fill='#ffffff'
-              shadowBlur={8}
-              shadowOpacity={0.12}
+              fill={shapedArtwork ? 'rgba(0,0,0,0)' : '#ffffff'}
+              shadowBlur={shapedArtwork ? 0 : 8}
+              shadowOpacity={shapedArtwork ? 0 : 0.12}
               onClick={() => onSelect(null)}
               onTap={() => onSelect(null)}
             />

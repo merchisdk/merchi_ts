@@ -65,6 +65,7 @@ import {
   variationValuePathForGroup,
   variationsForGroup,
 } from '../../utils/draftTemplates';
+import { parseShapeChoice, publicFileViewUrl } from '../../utils/shapeTemplate';
 import {
   EMBROIDERY,
   embroideryMillimetres,
@@ -106,6 +107,7 @@ import {
 
 const DraftCanvas = React.lazy(() => import('./DraftCanvas'));
 const DraftProductPreview = React.lazy(() => import('./DraftProductPreview'));
+const ShapeSolidPreview = React.lazy(() => import('./ShapeSolidPreview'));
 
 class DraftCanvasBoundary extends React.Component<
   { children: React.ReactNode },
@@ -449,6 +451,19 @@ export default function DraftDesignerSheet({
   );
   const previewModel = (product?.previewModels || [])[0];
   const previewModelUrl = templateImageSources({ file: previewModel?.file }, apiUrl)[0] || '';
+  const shapeSolid = useMemo(() => {
+    const art = (state.objects || []).find((obj) => obj.shapedArtwork && obj.src);
+    if (!art?.src) return null;
+    const choice = variationsForGroup(formValues, groupIndex)
+      .map((variation: any) => parseShapeChoice(variation?.value))
+      .find((item) => item?.cutFileId);
+    if (!choice?.cutFileId) return null;
+    return {
+      cutUrl: publicFileViewUrl(choice.cutFileId, apiUrl),
+      textureUrl: art.src,
+    };
+  }, [state.objects, formValues, groupIndex, apiUrl]);
+  const showPreview = Boolean(previewModelUrl || shapeSolid);
   const previewSurfaces = useMemo(
     () => surfaceBindings(previewModel),
     [previewModel],
@@ -471,6 +486,7 @@ export default function DraftDesignerSheet({
         remembered || saved?.canvasJson || null,
         item,
         variations,
+        apiUrl,
       );
     });
     return map;
@@ -484,7 +500,7 @@ export default function DraftDesignerSheet({
       const remembered = faceCanvasesRef.current[`${groupIndex}:${item.id}`];
       const saved = savedPreview(drafts, groupIndex, Number(item.id));
       const canvas = remembered
-        || seedOrSyncCanvas(saved?.canvasJson || null, item, variations);
+        || seedOrSyncCanvas(saved?.canvasJson || null, item, variations, apiUrl);
       if (isPreviewComplete(saved) || canvasHasCustomerArt(canvas)) return 'designed';
       return 'empty';
     });
@@ -558,7 +574,7 @@ export default function DraftDesignerSheet({
     const drafts = loadDrafts(product.id);
     const saved = savedPreview(drafts, groupIndex, template.id);
     const variations = variationsForGroup(formValues, groupIndex);
-    replaceState(seedOrSyncCanvas(remembered || saved?.canvasJson || null, template, variations));
+    replaceState(seedOrSyncCanvas(remembered || saved?.canvasJson || null, template, variations, apiUrl));
     historyRef.current = emptyHistory();
     refreshHistoryFlags();
     setSelectedId(null);
@@ -574,7 +590,7 @@ export default function DraftDesignerSheet({
     if (!open || !template) return;
     const variations = variationsForGroup(formValues, groupIndex);
     const current = stateRef.current;
-    const next = seedOrSyncCanvas(current, template, variations);
+    const next = seedOrSyncCanvas(current, template, variations, apiUrl);
     const same = current.width === next.width
       && current.height === next.height
       && current.objects.length === next.objects.length
@@ -583,6 +599,7 @@ export default function DraftDesignerSheet({
         return obj.id === other.id
           && obj.text === other.text
           && obj.src === other.src
+          && obj.shapedArtwork === other.shapedArtwork
           && obj.fill === other.fill
           && obj.fillStyle === other.fillStyle
           && JSON.stringify(obj.fills || []) === JSON.stringify(other.fills || [])
@@ -672,7 +689,7 @@ export default function DraftDesignerSheet({
       }
     }
     const variations = variationsForGroup(hookForm.getValues(), groupIndex);
-    replaceState(template ? seedOrSyncCanvas(target, template, variations) : target);
+    replaceState(template ? seedOrSyncCanvas(target, template, variations, apiUrl) : target);
     historyRef.current.mergeKey = null;
     refreshHistoryFlags();
   }
@@ -859,6 +876,7 @@ export default function DraftDesignerSheet({
         { ...(base || { width: 1, height: 1, objects: [] }), bodyColourMode: mode },
         item,
         variations,
+        apiUrl,
       );
       if (Number(item.id) === Number(template.id)) activeNext = next;
       else faceCanvasesRef.current[key] = next;
@@ -1218,6 +1236,7 @@ export default function DraftDesignerSheet({
           faceCanvasesRef.current,
           (templateId) => savedPreview(drafts, index, templateId)?.canvasJson,
           variations,
+          apiUrl,
         );
         for (const face of faces) {
           const pngs = await exportDraftPngs(
@@ -1490,7 +1509,7 @@ export default function DraftDesignerSheet({
         ) : null}
 
         <div className='merchi-product-draft-sheet-body'>
-          {previewModelUrl ? (
+          {showPreview ? (
             <div className='merchi-product-draft-view-toggle' role='group' aria-label='Preview layout'>
               <button
                 type='button'
@@ -1521,7 +1540,7 @@ export default function DraftDesignerSheet({
           ) : null}
           <div
             ref={stageRef}
-            className={`merchi-product-draft-stage${previewModelUrl && previewOpen ? ` has-preview is-${layout}${previewFirst ? ' is-preview-first' : ''}` : ''}`}
+            className={`merchi-product-draft-stage${showPreview && previewOpen ? ` has-preview is-${layout}${previewFirst ? ' is-preview-first' : ''}` : ''}`}
           >
           <div className='merchi-product-draft-stage-pane is-design'>
           <DraftCanvasBoundary>
@@ -1557,7 +1576,7 @@ export default function DraftDesignerSheet({
             </React.Suspense>
           </DraftCanvasBoundary>
           </div>
-          {previewModelUrl ? (
+          {showPreview ? (
             <div
               ref={previewPaneRef}
               className={`merchi-product-draft-stage-pane is-preview${previewOpen ? '' : ' is-closed'}`}
@@ -1587,16 +1606,26 @@ export default function DraftDesignerSheet({
                   <div className='merchi-product-draft-canvas-fallback'>Loading product…</div>
                 }
               >
-                <DraftProductPreview
-                  modelUrl={previewModelUrl}
-                  surfaces={previewSurfaces}
-                  templates={templates}
-                  sizeTemplates={product?.draftTemplates || templates}
-                  states={textureStates}
-                  variations={variationsForGroup(formValues, groupIndex)}
-                  activeTemplateId={template?.id}
-                  active={previewOpen}
-                />
+                {previewModelUrl ? (
+                  <DraftProductPreview
+                    modelUrl={previewModelUrl}
+                    surfaces={previewSurfaces}
+                    templates={templates}
+                    sizeTemplates={product?.draftTemplates || templates}
+                    states={textureStates}
+                    variations={variationsForGroup(formValues, groupIndex)}
+                    activeTemplateId={template?.id}
+                    active={previewOpen}
+                  />
+                ) : shapeSolid ? (
+                  <ShapeSolidPreview
+                    cutUrl={shapeSolid.cutUrl}
+                    textureUrl={shapeSolid.textureUrl}
+                    widthMm={Number(product?.unitWidth) || null}
+                    depthMm={Number(product?.unitDepth) || null}
+                    active={previewOpen}
+                  />
+                ) : null}
               </React.Suspense>
             </div>
           ) : null}

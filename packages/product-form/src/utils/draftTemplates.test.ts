@@ -43,19 +43,19 @@ import {
   shouldLockImageAspect,
 } from './draftTemplates';
 
-test('productAllowsClientDesign requires both flags and a template', () => {
+test('productAllowsClientDesign requires drafting and client contribution', () => {
   expect(productAllowsClientDesign({})).toBe(false);
   expect(productAllowsClientDesign({ needsDrafting: true })).toBe(false);
   expect(productAllowsClientDesign({ allowClientDraftContribution: true })).toBe(false);
   expect(productAllowsClientDesign({
     needsDrafting: true,
     allowClientDraftContribution: true,
-  })).toBe(false);
+  })).toBe(true);
   expect(productAllowsClientDesign({
     needsDrafting: true,
     allowClientDraftContribution: true,
     draftTemplates: [],
-  })).toBe(false);
+  })).toBe(true);
   expect(productAllowsClientDesign({
     needsDrafting: true,
     allowClientDraftContribution: true,
@@ -1025,6 +1025,41 @@ test('the product form style is used for every linked template', () => {
     expect(seeded.objects.some((obj) => obj.fillStyle === 'swirl')).toBe(false);
   }
   expect(bodyColourPanel(outside, variations, savedSwirl)?.mode).toBe('segmentation');
+});
+
+test('seedOrSyncCanvas places an uploaded cutout on a blank template', () => {
+  const seeded = seedOrSyncCanvas(null, blankTemplate(), [{
+    value: JSON.stringify({
+      shapeMode: 'cutout',
+      sourceFileId: '1',
+      previewFileId: '99',
+      cutFileId: '100',
+    }),
+    variationFiles: [{ id: '1', viewUrl: 'https://cdn.example/raw.png' }],
+    variationField: { id: 3, fieldType: FieldType.FILE_UPLOAD, name: 'Upload your artwork' },
+  }], 'http://dev.localhost:5000/v6/');
+  expect(seeded.objects).toHaveLength(1);
+  expect(seeded.objects[0].type).toBe('image');
+  expect(seeded.objects[0].src).toBe('http://dev.localhost:5000/v6/public-files/99/view/');
+  expect(seeded.objects[0].shapedArtwork).toBe(true);
+  expect(seeded.objects[0].width).toBeGreaterThan(900);
+});
+
+test('seedOrSyncCanvas leaves an unlinked upload off a template that links other fields', () => {
+  const seeded = seedOrSyncCanvas(null, {
+    width: 1000,
+    height: 1000,
+    file: { id: 4 },
+    editedByVariationFields: [{ id: 1 }],
+  }, [
+    { value: 'Hello', variationField: { id: 1, fieldType: FieldType.TEXT_INPUT } },
+    {
+      variationFiles: [{ viewUrl: 'https://cdn.example/raw.png' }],
+      variationField: { id: 3, fieldType: FieldType.FILE_UPLOAD },
+    },
+  ]);
+  expect(seeded.objects.some((obj) => obj.src === 'https://cdn.example/raw.png')).toBe(false);
+  expect(seeded.objects.some((obj) => obj.type === 'text')).toBe(true);
 });
 
 test('defaultPlacement stacks text and centres images', () => {

@@ -159,6 +159,8 @@ export interface DraftCanvasObject {
   fontFamily?: string;
   align?: string;
   src?: string;
+  /** Cutout or silhouette generated from an upload. The artboard stays clear so the white rim shows. */
+  shapedArtwork?: boolean;
   name?: string;
   /** When true, this image is tiled across its print region or the template. */
   patternRepeat?: boolean;

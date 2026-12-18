@@ -97,6 +97,23 @@ export function previewFromShapeResponse(body: any): string {
   return String(preview.viewUrl || preview.cachedViewUrl || '');
 }
 
+export function publicFileViewUrl(fileId: any, apiUrl?: string): string {
+  if (fileId == null || fileId === '' || !apiUrl) return '';
+  const base = String(apiUrl).replace(/\/?$/, '/');
+  return `${base}public-files/${encodeURIComponent(String(fileId))}/view/`;
+}
+
+/** Cutout or silhouette when one exists, otherwise the uploaded file. */
+export function artworkImageSrc(variation: any, apiUrl?: string): string {
+  const choice = parseShapeChoice(variation?.value);
+  const preview = publicFileViewUrl(choice?.previewFileId, apiUrl);
+  if (preview) return preview;
+  const file = (variation?.variationFiles || [])[0];
+  const direct = file?.viewUrl || file?.cachedViewUrl || '';
+  if (direct) return direct;
+  return publicFileViewUrl(file?.id, apiUrl);
+}
+
 export function choiceFromShapeResponse(body: any, sourceFileId: string): ShapeChoice | null {
   const previewId = body?.preview?.id;
   if (previewId == null || previewId === '') return null;
