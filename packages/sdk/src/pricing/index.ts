@@ -5,3 +5,11 @@ export { resolveVisibleFields, resolveVisibleOptionIds } from './visibility.js';
 export { resolveUnavailableOptionIds } from './inventory.js';
 export { estimateQuote } from './estimate.js';
 export { buildPriceMatrix } from './matrix.js';
+export {
+  parseUploadSize,
+  parseUploadValue,
+  matchSizeBracket,
+  longestSideMm,
+  uploadValueLabel,
+  mergeUploadSize,
+} from '../upload_artwork.js';

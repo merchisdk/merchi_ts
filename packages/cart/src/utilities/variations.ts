@@ -48,6 +48,26 @@ function concatinatedSelectedOptionValues(variation: any) {
   return val;
 }
 
+function uploadMeasureLabel(value: any): string | null {
+  if (value == null || value === '') return null;
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const parts: string[] = [];
+    const mode = String(parsed.shapeMode || '').toLowerCase();
+    if (mode === 'cutout') parts.push('Cutout');
+    if (mode === 'silhouette') parts.push('Silhouette');
+    const widthMm = Number(parsed.widthMm);
+    const heightMm = Number(parsed.heightMm);
+    if (widthMm > 0 && heightMm > 0) {
+      parts.push(`${widthMm} x ${heightMm} mm`);
+    }
+    return parts.length ? parts.join(', ') : null;
+  } catch {
+    return null;
+  }
+}
+
 export function valueString(variation: any) {
   const {
     variationField: field,
@@ -67,7 +87,13 @@ export function valueString(variation: any) {
         variationFiles.length > 1 ? 'uploaded files' : 'uploaded file';
       return colours ? `${fileLabel} (${colours})` : fileLabel;
     }
-    return variationFiles.length > 1 ? 'uploaded files' : 'uploaded file';
+    const fileLabel =
+      variationFiles.length > 1 ? 'uploaded files' : 'uploaded file';
+    if (field.measureArtwork) {
+      const sizeLabel = uploadMeasureLabel(value);
+      return sizeLabel ? `${fileLabel}, ${sizeLabel}` : fileLabel;
+    }
+    return fileLabel;
   } else if (field.fieldType === FieldType.EMBROIDERY) {
     try {
       const parsed = JSON.parse(String(value || ''));
