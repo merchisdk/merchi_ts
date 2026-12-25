@@ -619,10 +619,11 @@ export function cleanClientFiles(clientFiles: ClientFileAndObjectId[] = []) {
 
 export function appendClientToOwnDraft(job: any) {
   const { ownDrafts } = job;
-  if (job.ownDrafts && job.ownDrafts.length) {
-    job.ownDrafts[0].designer = job.client;
-  }
-  return job;
+  if (!ownDrafts?.length) return job;
+  return {
+    ...job,
+    ownDrafts: [{ ...ownDrafts[0], designer: job.client }, ...ownDrafts.slice(1)],
+  };
 }
 
 export interface SuccessRedirectExtras {

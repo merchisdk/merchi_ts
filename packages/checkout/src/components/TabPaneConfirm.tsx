@@ -181,6 +181,7 @@ function ConfirmInfo() {
 function TabPaneConfirm() {
   const {
     alertErrorShow,
+    invoice,
     job,
     isBuyRequest,
     nextTab,
@@ -196,12 +197,23 @@ function TabPaneConfirm() {
   const [loading, setLoading] = useState(false);
   const submitting = useRef(false);
   const [testCheckout, setTestCheckout] = useState<boolean | null>(null);
+  const hasOrder = isBuyRequest && !!invoice?.id;
   useEffect(() => { setTestCheckout(readTestCheckoutFlag()); }, []);
   async function submit() {
     if (submitting.current || testCheckout === null) return;
     const currentMode = readTestCheckoutFlag();
     if (currentMode !== testCheckout) {
       setTestCheckout(currentMode);
+      return;
+    }
+    // A restored checkout or a shopper returning from payment may already
+    // have an invoice. Only an explicit cancellation clears that order.
+    if (hasOrder) {
+      if (Boolean(invoice.isTest) !== currentMode) {
+        alertErrorShow('The checkout mode changed. Reopen the order in its original mode.');
+        return;
+      }
+      nextTab();
       return;
     }
     submitting.current = true;
@@ -253,9 +265,16 @@ function TabPaneConfirm() {
     <TabPane tabId={tabIdConfirm}>
       <TitleStep title='Confirm - Quote Summary' />
       {testCheckout && <p role='status'>{isBuyRequest ? 'Test checkout' : 'Test quote'}</p>}
-      <ConfirmInfo />
-      {showDiscountCode && (
-        <DiscountGroupContainer />
+      {hasOrder ? (
+        <p role='status'>
+          Your order has already been placed. Select Next to view invoice #{invoice.id}.
+          Changes made after placing the order do not apply to this invoice.
+        </p>
+      ) : (
+        <>
+          <ConfirmInfo />
+          {showDiscountCode && <DiscountGroupContainer />}
+        </>
       )}
       <FooterButtons
         forceDisabled={testCheckout === null}
