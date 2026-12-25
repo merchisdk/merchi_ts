@@ -1,45 +1,17 @@
-import camelCase from 'lodash/camelCase';
-import snakeCase from 'lodash/snakeCase';
+import camelCase from 'lodash/camelCase.js';
 
 interface JsonObject {
   [key: string]: any;
 }
 
-enum TransformationType {
-  CAMEL = "camel",
-  UNDERSCORE = "underscore"
-}
-
-const functionDict: { [key in TransformationType]: (word: string) => string } = {
-  [TransformationType.CAMEL]: camelCase,
-  [TransformationType.UNDERSCORE]: snakeCase
-};
-
-function parseJsonKeyNames(jsonObject: any, standard: keyof typeof functionDict): any {
-  if (typeof jsonObject === 'object' && jsonObject !== null) {
-    if (Array.isArray(jsonObject)) {
-      for (let item of jsonObject) {
-        parseJsonKeyNames(item, standard);
-      }
-    } else {
-      const oldKeys = Object.keys(jsonObject);
-      for (let old of oldKeys) {
-        const newKey = functionDict[standard](old);
-        if (newKey !== old) {
-          jsonObject[newKey] = jsonObject[old];
-          delete jsonObject[old];
-          parseJsonKeyNames(jsonObject[newKey], standard);
-        } else {
-          parseJsonKeyNames(jsonObject[old], standard);
-        }
-      }
-    }
-  }
-  return jsonObject;
-}
-
-function parseJsonKeyCamel(jsonObject: any) {
-  return parseJsonKeyNames(jsonObject, TransformationType.CAMEL);
+// Nested variations are shared with the quote in React state. Renaming a
+// field there (e.g. shapePreview3d) resets checkout as if the quote changed.
+function camelCaseKeys(value: any): any {
+  if (Array.isArray(value)) return value.map(camelCaseKeys);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, child]) => [camelCase(key), camelCaseKeys(child)])
+  );
 }
 
 interface Counter {
@@ -105,8 +77,7 @@ export function unpackRecursiveJsonIter(jsonObject: JsonObject, options?: Serial
 }
 
 export function encodeMerchiApiData(dataDict: JsonObject): FormData {
-  const dataJson = parseJsonKeyCamel(dataDict);
-  return unpackRecursiveJsonIter(dataJson);
+  return unpackRecursiveJsonIter(camelCaseKeys(dataDict));
 }
 
 export function urlSearchParams(inputParams: any): string {
