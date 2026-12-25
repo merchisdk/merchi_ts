@@ -5,6 +5,8 @@ export interface ShapeChoice {
   sourceFileId: string;
   previewFileId: string;
   cutFileId?: string;
+  widthMm?: number;
+  heightMm?: number;
 }
 
 export interface ShapeControls {
@@ -68,6 +70,8 @@ export function parseShapeChoice(value: any): ShapeChoice | null {
   const mode = String(data.shapeMode || '').toLowerCase();
   if (mode !== 'cutout' && mode !== 'silhouette') return null;
   if (data.previewFileId == null || data.previewFileId === '') return null;
+  const widthMm = Number(data.widthMm);
+  const heightMm = Number(data.heightMm);
   return {
     shapeMode: mode,
     sourceFileId: String(data.sourceFileId || ''),
@@ -75,6 +79,8 @@ export function parseShapeChoice(value: any): ShapeChoice | null {
     cutFileId: data.cutFileId != null && data.cutFileId !== ''
       ? String(data.cutFileId)
       : undefined,
+    widthMm: Number.isFinite(widthMm) && widthMm > 0 ? widthMm : undefined,
+    heightMm: Number.isFinite(heightMm) && heightMm > 0 ? heightMm : undefined,
   };
 }
 
@@ -94,12 +100,37 @@ export function shapeChoiceLabel(value: any): string | null {
 }
 
 export function shapeChoiceValue(choice: ShapeChoice): string {
-  return JSON.stringify({
+  const payload: Record<string, unknown> = {
     shapeMode: choice.shapeMode,
     sourceFileId: String(choice.sourceFileId),
     previewFileId: String(choice.previewFileId),
     cutFileId: choice.cutFileId != null ? String(choice.cutFileId) : '',
-  });
+  };
+  if (choice.widthMm != null && choice.widthMm > 0) payload.widthMm = choice.widthMm;
+  if (choice.heightMm != null && choice.heightMm > 0) payload.heightMm = choice.heightMm;
+  return JSON.stringify(payload);
+}
+
+/** Merge a new cut choice onto any size already stored on the upload value. */
+export function withPreservedUploadSize(choice: ShapeChoice, currentValue: any): ShapeChoice {
+  const current = parseShapeChoice(currentValue);
+  const parsed = (() => {
+    if (current?.widthMm && current?.heightMm) return current;
+    try {
+      const data = typeof currentValue === 'string' ? JSON.parse(currentValue) : currentValue;
+      const widthMm = Number(data?.widthMm);
+      const heightMm = Number(data?.heightMm);
+      if (widthMm > 0 && heightMm > 0) return { widthMm, heightMm };
+    } catch {
+      return null;
+    }
+    return null;
+  })();
+  return {
+    ...choice,
+    widthMm: choice.widthMm ?? parsed?.widthMm,
+    heightMm: choice.heightMm ?? parsed?.heightMm,
+  };
 }
 
 export function previewFromShapeResponse(body: any): string {

@@ -173,6 +173,18 @@ VariationFieldClass.property({ type: Boolean })(
   VariationFieldClass.prototype,
   'showEmbroiderySize',
 );
+VariationFieldClass.property({ type: Boolean })(
+  VariationFieldClass.prototype,
+  'measureArtwork',
+);
+VariationFieldClass.property({ type: Boolean })(
+  VariationFieldClass.prototype,
+  'sizeIncludesBorder',
+);
+VariationFieldClass.property()(
+  VariationFieldClass.prototype,
+  'sizeBrackets',
+);
 
 const merchi = new Merchi();
 

@@ -23,6 +23,20 @@ export interface PricingOption {
   selectedBy: number[];
 }
 
+/** Longest-side price band on a measured File Upload field. */
+export interface PricingSizeBracket {
+  id: number;
+  originalId: number | null;
+  position: number;
+  label?: string | null;
+  minMm: number;
+  maxMm: number;
+  variationCost: number;
+  variationUnitCost: number;
+  variationCostDiscountGroup: DiscountGroup | null;
+  variationUnitCostDiscountGroup: DiscountGroup | null;
+}
+
 export interface PricingField {
   id: number;
   originalId: number | null;
@@ -58,6 +72,19 @@ export interface PricingField {
   stitchVariationUnitCost?: number;
   stitchVariationCostDiscountGroup?: DiscountGroup | null;
   stitchVariationUnitCostDiscountGroup?: DiscountGroup | null;
+  /** File Upload (fieldType 3): measure artwork and price by longest side. */
+  measureArtwork?: boolean;
+  sizeIncludesBorder?: boolean;
+  shapeFromArtwork?: boolean;
+  shapeBorderMm?: number;
+  widthFieldMin?: number | null;
+  widthFieldMax?: number | null;
+  heightFieldMin?: number | null;
+  heightFieldMax?: number | null;
+  areaStep?: number | null;
+  areaInputType?: string;
+  aspectRatioLock?: boolean;
+  sizeBrackets?: PricingSizeBracket[];
   options: PricingOption[];
 }
 

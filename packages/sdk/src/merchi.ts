@@ -14,6 +14,7 @@ import { Domain } from './entities/domain.js';
 import { ExchangeRate } from './entities/exchange_rate.js';
 import { Job } from './entities/job.js';
 import { VariationField } from './entities/variation_field.js';
+import { VariationFieldSizeBracket } from './entities/variation_field_size_bracket.js';
 import { VariationOption } from './entities/variation_option.js';
 import { ProductionComment } from './entities/production_comment.js';
 import { Product } from './entities/product.js';
@@ -129,6 +130,7 @@ export class Merchi {
   public Variation: typeof Variation;
   public CountryTax: typeof CountryTax;
   public VariationField: typeof VariationField;
+  public VariationFieldSizeBracket: typeof VariationFieldSizeBracket;
   public Assignment: typeof Assignment;
   public InternalTag: typeof InternalTag;
   public Inventory: typeof Inventory;
@@ -304,6 +306,9 @@ export class Merchi {
     this.VariationField = this.setupClass(
       VariationField
     ) as typeof VariationField;
+    this.VariationFieldSizeBracket = this.setupClass(
+      VariationFieldSizeBracket
+    ) as typeof VariationFieldSizeBracket;
     this.InventoryUnitVariation = this.setupClass(
       InventoryUnitVariation
     ) as typeof InventoryUnitVariation;
