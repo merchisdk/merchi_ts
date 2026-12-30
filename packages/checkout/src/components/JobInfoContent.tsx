@@ -15,6 +15,26 @@ import {
 } from '../area';
 import { useMerchiCheckboutContext } from './MerchiCheckoutProvider';
 
+function uploadMeasureSummary(value: any): string | null {
+  if (value == null || value === '') return null;
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(String(value)) : value;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const parts: string[] = [];
+    const mode = String(parsed.shapeMode || '').toLowerCase();
+    if (mode === 'cutout') parts.push('Cutout');
+    if (mode === 'silhouette') parts.push('Silhouette');
+    const widthMm = Number(parsed.widthMm);
+    const heightMm = Number(parsed.heightMm);
+    if (widthMm > 0 && heightMm > 0) {
+      parts.push(`${widthMm} x ${heightMm} mm`);
+    }
+    return parts.length ? parts.join(', ') : null;
+  } catch {
+    return null;
+  }
+}
+
 function embroiderySummary(value: any): string {
   if (value == null || value === '') return '';
   try {
@@ -335,6 +355,7 @@ function VariationInfoBody({
   files,
   type,
   urlApi,
+  measureLabel,
 }: any) {
   const isColourPicker = type === FieldType.COLOUR_PICKER;
   const isFileUpload =
@@ -366,9 +387,10 @@ function VariationInfoBody({
             <span>{value}</span>
           </div>
         )}
+        {measureLabel ? <div>{measureLabel}</div> : null}
         {displayValue && displayValue}
         {costDetail || ''}
-        {!hasFiles && !value && !costDetail && '-'}
+        {!hasFiles && !value && !measureLabel && !costDetail && '-'}
       </div>
     </div>
   );
@@ -452,6 +474,11 @@ function VariationInfo({ product, variation }: any) {
               : fieldType === FieldType.EMBROIDERY
                 ? embroiderySummary(variation.value)
                 : variation.value
+          }
+          measureLabel={
+            fieldType === FieldType.FILE_UPLOAD && variationField.measureArtwork
+              ? uploadMeasureSummary(variation.value)
+              : null
           }
           files={variationFiles}
           product={product}

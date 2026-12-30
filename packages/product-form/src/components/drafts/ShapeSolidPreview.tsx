@@ -7,17 +7,27 @@ interface Props {
   cutUrl: string;
   textureUrl: string;
   widthMm?: number | null;
+  heightMm?: number | null;
   depthMm?: number | null;
   active?: boolean;
+}
+
+function sizeLabel(widthMm?: number | null, heightMm?: number | null): string | null {
+  const width = Number(widthMm);
+  const height = Number(heightMm);
+  if (!(width > 0) || !(height > 0)) return null;
+  return `${width} x ${height} mm`;
 }
 
 export default function ShapeSolidPreview({
   cutUrl,
   textureUrl,
   widthMm,
+  heightMm,
   depthMm,
   active = true,
 }: Props) {
+  const label = sizeLabel(widthMm, heightMm);
   const hostRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<() => void>(() => {});
   const [error, setError] = React.useState<string | null>(null);
@@ -57,6 +67,15 @@ export default function ShapeSolidPreview({
   return (
     <div className='merchi-product-draft-preview3d' ref={hostRef}>
       {error ? <p className='merchi-product-draft-canvas-fallback'>{error}</p> : null}
+      {label ? (
+        <div className='merchi-product-draft-preview3d-size' aria-live='polite'>
+          <span className='merchi-product-draft-preview3d-size-label'>{label}</span>
+          <span className='merchi-product-draft-preview3d-scale' aria-hidden='true'>
+            <span className='merchi-product-draft-preview3d-scale-bar' />
+            <span>{Math.max(Number(widthMm) || 0, Number(heightMm) || 0)} mm</span>
+          </span>
+        </div>
+      ) : null}
     </div>
   );
 }

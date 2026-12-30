@@ -32,6 +32,31 @@ export interface VariationFieldJson {
   showEmbroiderySize?: boolean | null;
   /** File upload and embroidery. Lets the design editor repeat the upload as a pattern. */
   allowPatternRepeat?: boolean;
+  /** File upload. When true, customers enter Width x Height and size brackets price the longest side. */
+  measureArtwork?: boolean;
+  sizeIncludesBorder?: boolean | null;
+  shapeFromArtwork?: boolean;
+  shapeBorderMm?: number | null;
+  widthFieldMin?: number | null;
+  widthFieldMax?: number | null;
+  heightFieldMin?: number | null;
+  heightFieldMax?: number | null;
+  areaUnit?: string;
+  areaStep?: number | null;
+  areaInputType?: string;
+  aspectRatioLock?: boolean;
+  sizeBrackets?: Array<{
+    id?: number;
+    originalId?: number | null;
+    position?: number;
+    label?: string | null;
+    minMm?: number;
+    maxMm?: number;
+    variationCost?: number;
+    variationUnitCost?: number;
+    variationCostDiscountGroup?: { id?: number } | null;
+    variationUnitCostDiscountGroup?: { id?: number } | null;
+  }>;
   stitchDensity?: number;
   stitchVariationCost?: number;
   stitchVariationUnitCost?: number;

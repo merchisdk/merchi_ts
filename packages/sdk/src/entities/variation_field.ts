@@ -4,6 +4,7 @@ import { Entity } from '../entity.js';
 import { InventoryGroup } from './inventory_group.js';
 import { Product } from './product.js';
 import { Variation } from './variation.js';
+import { VariationFieldSizeBracket } from './variation_field_size_bracket.js';
 import { VariationFieldsOption } from './variation_fields_option.js';
 import { FieldType } from '../constants/field_types.js';
 
@@ -230,6 +231,24 @@ export class VariationField extends Entity {
   /** When true, the designer extrudes the cut into a 3D solid. */
   @VariationField.property()
   public shapePreview3d?: boolean;
+
+  /**
+   * File upload. When true, the customer enters Width x Height and the
+   * longest side is priced from `sizeBrackets`.
+   */
+  @VariationField.property()
+  public measureArtwork?: boolean;
+
+  /**
+   * File upload measurement. True measures the cut outline including the
+   * rim. False measures the artwork itself. Default true.
+   */
+  @VariationField.property({type: Boolean})
+  public sizeIncludesBorder?: boolean | null;
+
+  /** Longest-side price bands for a measured File Upload. */
+  @VariationField.property({arrayType: 'VariationFieldSizeBracket'})
+  public sizeBrackets?: VariationFieldSizeBracket[];
 
   @VariationField.property()
   public embroideryInputMode?: string;

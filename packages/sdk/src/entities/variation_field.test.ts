@@ -54,6 +54,39 @@ test('pattern repeat flag round trips on the variation field', () => {
   expect(variationField.toJson().allowPatternRepeat).toBe(true);
 });
 
+test('artwork measurement settings and size brackets round trip', () => {
+  const merchi = new Merchi();
+  const variationField = new merchi.VariationField();
+  variationField.fromJson({
+    id: 8,
+    fieldType: 3,
+    measureArtwork: true,
+    sizeIncludesBorder: false,
+    sizeBrackets: [{
+      id: 12,
+      originalId: null,
+      position: 0,
+      label: '21-30 mm',
+      minMm: 21,
+      maxMm: 30,
+      variationCost: 1.5,
+      variationUnitCost: 0.662,
+      variationCostDiscountGroup: {id: 4},
+      variationUnitCostDiscountGroup: {id: 5},
+    }],
+  });
+  expect(variationField.measureArtwork).toBe(true);
+  expect(variationField.sizeIncludesBorder).toBe(false);
+  expect(variationField.sizeBrackets).toHaveLength(1);
+  expect(variationField.sizeBrackets![0].minMm).toBe(21);
+  expect(variationField.sizeBrackets![0].variationUnitCost).toBe(0.662);
+  const json = variationField.toJson();
+  expect(json.measureArtwork).toBe(true);
+  expect(json.sizeIncludesBorder).toBe(false);
+  expect(json.sizeBrackets[0].label).toBe('21-30 mm');
+  expect(json.sizeBrackets[0].variationCostDiscountGroup.id).toBe(4);
+});
+
 test('isSelectable', () => {
   const merchi = new Merchi();
   const vf = new merchi.VariationField();

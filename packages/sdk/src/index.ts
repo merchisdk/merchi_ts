@@ -92,6 +92,7 @@ import { User } from './entities/user.js';
 import { UserCompany } from './entities/user_company.js';
 import { Variation } from './entities/variation.js';
 import { VariationField } from './entities/variation_field.js';
+import { VariationFieldSizeBracket } from './entities/variation_field_size_bracket.js';
 import { VariationFieldsOption } from './entities/variation_fields_option.js';
 import { VariationOption } from './entities/variation_option.js';
 import { VariationsGroup } from './entities/variations_group.js';
@@ -101,6 +102,7 @@ import * as constants from './constants/index.js';
 import * as request from './request.js';
 import * as util from './util/index.js';
 import * as pricing from './pricing/index.js';
+import * as uploadArtwork from './upload_artwork.js';
 import { toastNotifications } from './toasts.js';
 
 export type { DesignerTextStyle } from './entities/variation.js';
@@ -110,6 +112,7 @@ export {
   request,
   util,
   pricing,
+  uploadArtwork,
   toastNotifications,
   Address,
   AgentConversation,
@@ -191,6 +194,7 @@ export {
   UserCompany,
   Variation,
   VariationField,
+  VariationFieldSizeBracket,
   VariationFieldsOption,
   VariationOption,
   VariationsGroup,

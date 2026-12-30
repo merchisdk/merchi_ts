@@ -665,3 +665,146 @@ test('embroidery ignores a null or non-array colour list', () => {
   }) as QuoteResult;
   expect(zero.cost).toBe(76.2);
 });
+
+function uploadField(overrides: Partial<PricingRules['fields'][number]> = {}): PricingRules['fields'][number] {
+  return {
+    id: 3, originalId: 3, position: 0, fieldType: 3, independent: true,
+    isSelectable: false, selectedBy: [],
+    variationCost: 2, variationUnitCost: 0.1,
+    variationCostDiscountGroup: null, variationUnitCostDiscountGroup: null,
+    measureArtwork: true,
+    sizeBrackets: [
+      {
+        id: 21, originalId: 21, position: 1, label: '21-30 mm',
+        minMm: 21, maxMm: 30, variationCost: 1.5, variationUnitCost: 0.662,
+        variationCostDiscountGroup: null, variationUnitCostDiscountGroup: null,
+      },
+      {
+        id: 20, originalId: 20, position: 0, label: '11-20 mm',
+        minMm: 11, maxMm: 20, variationCost: 0, variationUnitCost: 0,
+        variationCostDiscountGroup: null, variationUnitCostDiscountGroup: null,
+      },
+    ],
+    options: [],
+    ...overrides,
+  };
+}
+
+test('measured upload adds the first matching longest-side bracket', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField()],
+  };
+  const value = JSON.stringify({
+    shapeMode: 'cutout',
+    sourceFileId: 'F1',
+    previewFileId: 'F2',
+    cutFileId: 'F3',
+    widthMm: 30,
+    heightMm: 18,
+  });
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value } },
+  }) as QuoteResult;
+  // 10*10 + field 2 + 0.1*10 + bracket 1.5 + 0.662*10 = 111.12
+  expect(r.cost).toBe(111.12);
+});
+
+test('measured upload applies bracket discount groups like option costs', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 0, minimumPrice: null, discountGroup: null },
+    fields: [uploadField({
+      variationCost: 0,
+      variationUnitCost: 0,
+      sizeBrackets: [{
+        id: 21, originalId: 21, position: 0, label: '21-30 mm',
+        minMm: 21, maxMm: 30, variationCost: 10, variationUnitCost: 2,
+        variationCostDiscountGroup: {
+          groupRestricted: false,
+          discounts: [{ lowerLimit: 10, amount: 50 }],
+        },
+        variationUnitCostDiscountGroup: {
+          groupRestricted: false,
+          discounts: [{ lowerLimit: 10, amount: 25 }],
+        },
+      }],
+    })],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ widthMm: 25, heightMm: 20 }) } },
+  }) as QuoteResult;
+  // setup 10 * 0.5 = 5; unit 2 * 0.75 * 10 = 15
+  expect(r.cost).toBe(20);
+});
+
+test('file upload without measureArtwork ignores size brackets', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField({ measureArtwork: false })],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ widthMm: 30, heightMm: 18 }) } },
+  }) as QuoteResult;
+  // Field costs only: 100 + 2 + 1 = 103
+  expect(r.cost).toBe(103);
+});
+
+test('measured upload with no matching bracket charges only the field costs', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField()],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ widthMm: 8, heightMm: 6 }) } },
+  }) as QuoteResult;
+  expect(r.cost).toBe(103);
+});
+
+test('measured upload without millimetre size charges only the field costs', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField()],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ shapeMode: 'cutout', previewFileId: 'F2' }) } },
+  }) as QuoteResult;
+  expect(r.cost).toBe(103);
+});
+
+test('measured upload with no brackets charges only the field costs', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField({ sizeBrackets: [] })],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ widthMm: 30, heightMm: 18 }) } },
+  }) as QuoteResult;
+  expect(r.cost).toBe(103);
+});
+
+test('plain upload size JSON still prices the matching bracket', () => {
+  const rules: PricingRules = {
+    ...base,
+    product: { unitPrice: 10, minimumPrice: null, discountGroup: null },
+    fields: [uploadField()],
+  };
+  const r = estimateQuote(rules, {
+    quantity: 10,
+    fieldValues: { 3: { value: JSON.stringify({ widthMm: 18, heightMm: 12 }) } },
+  }) as QuoteResult;
+  // 11-20 mm bracket has zero add: 100 + 2 + 1 = 103
+  expect(r.cost).toBe(103);
+});
+

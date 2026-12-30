@@ -2016,6 +2016,42 @@
   height: 100%;
 }
 
+.merchi-product-draft-preview3d {
+  position: relative;
+}
+
+.merchi-product-draft-preview3d-size {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgba(9, 9, 11, 0.72);
+  color: #fafafa;
+  font-size: 0.8rem;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.merchi-product-draft-preview3d-scale {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.merchi-product-draft-preview3d-scale-bar {
+  display: inline-block;
+  width: 3.5rem;
+  height: 0.2rem;
+  border-radius: 999px;
+  background: #fafafa;
+}
+
 .merchi-product-draft-view-toggle {
   display: flex;
   gap: 0.5rem;
@@ -3829,6 +3865,59 @@
   display: block;
   max-width: 240px;
   height: auto;
+}
+
+.merchi-shape-template-preview-frame {
+  position: relative;
+  display: inline-block;
+  padding: 0 1.6rem 1.4rem 0;
+}
+
+.merchi-shape-dimension {
+  position: absolute;
+  color: #18181b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.merchi-shape-dimension-width {
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.merchi-shape-dimension-height {
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%) rotate(90deg);
+  transform-origin: center;
+}
+
+.merchi-upload-size {
+  margin-top: 0.75rem;
+}
+
+.merchi-upload-size-lock,
+.merchi-upload-size-summary {
+  margin: 0.35rem 0;
+  color: #3f3f46;
+  font-size: 0.85rem;
+}
+
+.merchi-upload-size-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.merchi-upload-size-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .merchi-shape-template-loading {

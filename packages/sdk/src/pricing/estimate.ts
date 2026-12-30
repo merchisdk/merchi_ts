@@ -6,6 +6,12 @@ import { applyDiscount } from './discount.js';
 import { roundHalfEven } from './round.js';
 import { resolveVisibleFields } from './visibility.js';
 import { FieldType } from '../constants/field_types.js';
+import {
+  longestSideMm,
+  matchSizeBracket,
+  parseUploadSize,
+} from '../upload_artwork.js';
+import { PricingSizeBracket } from './types.js';
 
 /** Form inputs often supply quantities as strings. Coerce before any arithmetic
  * so `reduce((a,b)=>a+b)` cannot concatenate ("100"+"1" → "01001" → 1001). */
@@ -290,10 +296,40 @@ function costFactor(
     }
     return { setup, unitList };
   }
-  return {
-    setup: variationSetupCost(field, totalQty),
-    unitList: variationUnitCosts(field, groupQuantities),
-  };
+  let setup = variationSetupCost(field, totalQty);
+  const unitList = variationUnitCosts(field, groupQuantities);
+  if (
+    Number(field.fieldType) === FieldType.FILE_UPLOAD &&
+    field.measureArtwork
+  ) {
+    const size = parseUploadSize(sel?.value ?? null);
+    const brackets = field.sizeBrackets || [];
+    if (size && brackets.length) {
+      const bracket = matchSizeBracket(
+        brackets,
+        longestSideMm(size.widthMm, size.heightMm),
+      ) as PricingSizeBracket | null;
+      if (bracket) {
+        setup += variationSetupCost(
+          {
+            variationCost: bracket.variationCost || 0,
+            variationCostDiscountGroup: bracket.variationCostDiscountGroup ?? null,
+          },
+          totalQty,
+        );
+        const bracketUnits = variationUnitCosts(
+          {
+            variationUnitCost: bracket.variationUnitCost || 0,
+            variationUnitCostDiscountGroup:
+              bracket.variationUnitCostDiscountGroup ?? null,
+          },
+          groupQuantities,
+        );
+        for (let i = 0; i < n; i++) unitList[i] += bracketUnits[i];
+      }
+    }
+  }
+  return { setup, unitList };
 }
 
 export function estimateQuote(

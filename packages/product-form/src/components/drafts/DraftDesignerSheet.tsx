@@ -66,6 +66,7 @@ import {
   variationsForGroup,
 } from '../../utils/draftTemplates';
 import { parseShapeChoice, preview3dVariation, publicFileViewUrl } from '../../utils/shapeTemplate';
+import { parseUploadSize } from '../../utils/artworkSize';
 import {
   EMBROIDERY,
   embroideryMillimetres,
@@ -457,9 +458,12 @@ export default function DraftDesignerSheet({
     const variation = preview3dVariation(variationsForGroup(formValues, groupIndex));
     const choice = parseShapeChoice(variation?.value);
     if (!choice?.cutFileId) return null;
+    const size = parseUploadSize(variation?.value);
     return {
       cutUrl: publicFileViewUrl(choice.cutFileId, apiUrl),
       textureUrl: art.src,
+      widthMm: size?.widthMm ?? null,
+      heightMm: size?.heightMm ?? null,
     };
   }, [state.objects, formValues, groupIndex, apiUrl]);
   const showPreview = Boolean(previewModelUrl || shapeSolid);
@@ -1620,7 +1624,8 @@ export default function DraftDesignerSheet({
                   <ShapeSolidPreview
                     cutUrl={shapeSolid.cutUrl}
                     textureUrl={shapeSolid.textureUrl}
-                    widthMm={Number(product?.unitWidth) || null}
+                    widthMm={shapeSolid.widthMm || Number(product?.unitWidth) || null}
+                    heightMm={shapeSolid.heightMm}
                     depthMm={Number(product?.unitDepth) || null}
                     active={previewOpen}
                   />
