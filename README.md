@@ -30,3 +30,4 @@ Package versions remain independent. The legacy unscoped packages remain
 available during migration; new development should use the `@merchi/*` names.
 Applications and storefronts are consumers of this repository and are not part
 of the monorepo.
+<!-- ctrl -->
