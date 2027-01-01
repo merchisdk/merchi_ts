@@ -1,7 +1,20 @@
 # Package releases
 
-The `Publish changed packages` workflow runs after every commit to `main`. It is
-also scheduled hourly so an interrupted publish can reconcile and continue.
+When enabled, `Publish changed packages` checks pushes to protected `main` and
+runs hourly to reconcile interrupted releases. It does not push to `main`.
+
+## Prepare a version PR
+
+After the package changes land, create a branch from the current `main` with
+the release tags fetched. Run `node .github/scripts/release-plan.mjs --write`
+and review the generated changes to `packages/*/package.json`. Include the
+versions of dependent packages in the same PR. Use an ordinary commit without
+a CI skip marker and obtain an independent review before merging.
+
+The read-only planning job stops if any required version is absent from the
+reviewed manifests. If another release takes a planned version, regenerate
+the plan from the current branch tip and get the new versions reviewed.
+No changes to protected branch rules are necessary.
 
 ## Release behaviour
 
@@ -9,8 +22,8 @@ also scheduled hourly so an interrupted publish can reconcile and continue.
 2. Detect package directory changes since its last verified release.
 3. Add every workspace consumer of a changed package to the release plan.
 4. Choose an unused patch version for each selected package.
-5. Build, typecheck, and validate every package archive.
-6. Commit the selected versions back to `main` without force-pushing.
+5. Confirm the selected versions match the reviewed manifests before starting the publish job.
+6. Build, typecheck, validate package contents and check the current main commit again.
 7. Publish packages serially in topological dependency order.
 8. Verify each exact npm version, allowing up to five minutes for registry
    propagation, then push a package-specific `<name>@<version>` Git tag.
@@ -100,9 +113,11 @@ Do not deprecate the legacy unscoped packages until downstream consumers have
 migrated and the scoped releases have been verified. Subsequent scoped releases
 need no long-lived npm token once trusted publishing is configured.
 
-The workflow requires GitHub Actions to have permission to write repository
-contents so it can push release commits and package tags. Branch protection
-must allow `github-actions[bot]` to make those non-force pushes.
+Keep the default workflow token read-only. Only the publish job needs
+`contents: write` for package tags and `id-token: write` for npm trusted
+publishing. The checkout does not persist the token. The final tag push uses
+the GitHub CLI installed on the hosted runner. Keep branch protections in
+force for the Actions bot.
 
 ## Local checks
 

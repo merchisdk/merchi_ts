@@ -1,0 +1,10 @@
+# A change to these files requires an independent review from a release maintainer.
+/.github/ @s3341458 @Amtron
+/RELEASING.md @s3341458 @Amtron
+/pnpm-workspace.yaml @s3341458 @Amtron
+/pnpm-lock.yaml @s3341458 @Amtron
+/turbo.json @s3341458 @Amtron
+package.json @s3341458 @Amtron
+/packages/checkout/ @s3341458 @Amtron
+/packages/invoice/ @s3341458 @Amtron
+/packages/sdk/ @s3341458 @Amtron

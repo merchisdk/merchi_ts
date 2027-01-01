@@ -164,7 +164,7 @@ function publishPackage(item, versions) {
   }
 }
 
-function recordTag(item, head) {
+function recordTag(item, head, tagToken) {
   const tag = `${item.name}@${item.version}`;
   const remote = execFileSync(
     'git',
@@ -182,10 +182,21 @@ function recordTag(item, head) {
     throw new Error(`${tag} exists locally at another commit; refusing to replace it.`);
   }
   if (local.status !== 0) execFileSync('git', ['tag', tag, head]);
-  execFileSync('git', ['push', 'origin', `refs/tags/${tag}`], { stdio: 'inherit' });
+  const push = ['push', 'origin', `refs/tags/${tag}`];
+  if (tagToken) {
+    // Use the GitHub-hosted runner's credential helper for this one push.
+    push.unshift('-c', 'credential.https://github.com.helper=!gh auth git-credential');
+  }
+  execFileSync('git', push, {
+    stdio: 'inherit',
+    env: tagToken ? { ...process.env, GH_TOKEN: tagToken } : process.env,
+  });
 }
 
 async function main() {
+  // Keep the tag credential out of package lifecycle scripts and registry lookups.
+  const tagToken = process.env.RELEASE_TAG_TOKEN;
+  delete process.env.RELEASE_TAG_TOKEN;
   const plan = JSON.parse(readFileSync('.release/plan.json', 'utf8'));
   const verifyOnly = process.argv.includes('--verify-only');
   for (const item of plan.items.filter(item => item.mode === 'publish')) {
@@ -195,6 +206,7 @@ async function main() {
   if (verifyOnly) return;
 
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  if (plan.head !== head) throw new Error('Release plan does not match the checked-out commit.');
   const notesPath = '.github/system-agent-release-notes.json';
   const notes = existsSync(notesPath) ? JSON.parse(readFileSync(notesPath, 'utf8')) : {};
   // Validate all declared evidence before attempting any irreversible publication.
@@ -214,7 +226,7 @@ async function main() {
       wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
     }),
     publishPackage,
-    recordTag,
+    recordTag: (item, commit) => recordTag(item, commit, tagToken),
     onVerified: item => {
       const notice = notices.get(item.name);
       if (!notice) return;

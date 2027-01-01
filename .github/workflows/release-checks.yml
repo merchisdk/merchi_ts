@@ -16,18 +16,20 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - run: node --test .github/scripts/*.test.mjs
       - run: python3 -B -m unittest discover -s .github/actions/report-upstream-release -p 'test_*.py'
       - name: Reproduce and verify the storefront reporter upgrade
         run: node .github/scripts/verify-storefront-reporter.mjs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build --filter=@merchi/cart --filter=@merchi/checkout --filter=@merchi/error-catch
       - name: Verify payment outage handling
