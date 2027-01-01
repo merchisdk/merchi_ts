@@ -4,6 +4,7 @@ import {
   chooseVersion,
   createReleasePlan,
   expandChangedPackages,
+  requireReviewedVersions,
   topologicalOrder,
 } from './release-plan.mjs';
 
@@ -52,6 +53,27 @@ test('a published package with no tag is queued for tag recovery', () => {
   assert.deepEqual(items.map(item => ({ name: item.name, mode: item.mode, version: item.version })), [
     { name: 'sdk', mode: 'tag', version: '2.0.0' },
   ]);
+});
+
+test('a reviewed version is required for every changed package and its consumers', () => {
+  const registry = new Map(packages.map(pkg => [pkg.name, {
+    exists: true, latestVersion: pkg.version, versions: [pkg.version],
+  }]));
+  const items = createReleasePlan(packages, registry, new Set(['sdk']));
+  assert.throws(() => requireReviewedVersions(packages, items), /sdk@2\.0\.1.*form@1\.2\.1.*cart@1\.0\.1/);
+  const reviewed = packages.map(pkg => ({
+    ...pkg, version: items.find(item => item.name === pkg.name)?.version ?? pkg.version,
+  }));
+  const ready = createReleasePlan(reviewed, registry, new Set(['sdk']));
+  assert.doesNotThrow(() => requireReviewedVersions(reviewed, ready));
+  assert.throws(() => requireReviewedVersions(reviewed, [
+    ...ready, { mode: 'publish', name: 'unknown', version: '1.0.0' },
+  ]), /unknown@1\.0\.0/);
+});
+
+test('tag reconciliation and an empty plan require no new version commits', () => {
+  requireReviewedVersions(packages, []);
+  requireReviewedVersions(packages, [{ mode: 'tag', name: 'sdk', version: '2.0.0' }]);
 });
 
 test('release plan is topological and explains dependency propagation', () => {

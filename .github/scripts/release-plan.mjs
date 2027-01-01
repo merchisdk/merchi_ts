@@ -120,6 +120,20 @@ export function createReleasePlan(packages, registryByName, directlyChanged, tag
   return items;
 }
 
+export function requireReviewedVersions(packages, items) {
+  const versions = new Map(packages.map(pkg => [pkg.name, pkg.version]));
+  const pending = items.filter(item =>
+    item.mode === 'publish' && versions.get(item.name) !== item.version,
+  );
+  if (pending.length) {
+    const changes = pending.map(item => `${item.name}@${item.version}`).join(', ');
+    throw new Error(
+      `A reviewed version PR is required for ${changes}. ` +
+      'Run node .github/scripts/release-plan.mjs --write on a branch and submit the manifest changes.',
+    );
+  }
+}
+
 function loadPackages() {
   const directories = readdirSync('packages', { withFileTypes: true })
     .filter(entry => entry.isDirectory())
@@ -229,6 +243,7 @@ async function main() {
   }
 
   const items = createReleasePlan(packages, registryByName, directlyChanged, tagOnly);
+  if (process.argv.includes('--require-reviewed')) requireReviewedVersions(packages, items);
   const versions = Object.fromEntries(packages.map(pkg => [pkg.name, pkg.version]));
   for (const item of items) {
     if (item.mode === 'publish') versions[item.name] = item.version;
